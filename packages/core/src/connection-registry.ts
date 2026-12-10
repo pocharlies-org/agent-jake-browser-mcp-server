@@ -155,6 +155,8 @@ export class ConnectionRegistry {
       .map((c) => ({
         connectionId: c.connectionId,
         label: c.label,
+        // The legacy handshake label is the profile name the browser declares (INFRA-1726).
+        profile: c.label,
         userAgent: c.userAgent,
         connectedAt: c.connectedAt,
         lastActiveAt: c.lastActiveAt,

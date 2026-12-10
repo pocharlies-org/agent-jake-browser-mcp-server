@@ -21,6 +21,8 @@
 export interface OpenConnection {
   connectionId: string;
   label?: string;
+  /** Chrome profile name the browser declared (INFRA-1726); also a way to address the connection. */
+  profile?: string;
 }
 
 export type TargetResult =
@@ -55,7 +57,8 @@ export function findConnection(
   const w = wanted.trim().toLowerCase();
   return (
     open.find((c) => c.connectionId.toLowerCase() === w) ??
-    open.find((c) => nameOf(c, labels).toLowerCase() === w)
+    open.find((c) => nameOf(c, labels).toLowerCase() === w) ??
+    open.find((c) => (c.profile ?? '').toLowerCase() === w)
   );
 }
 

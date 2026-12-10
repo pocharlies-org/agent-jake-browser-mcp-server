@@ -33,6 +33,8 @@ export const ClientHelloSchema = z.strictObject({
   installationId: identifier,
   profileEpoch: identifier,
   platform: identifier,
+  /** INFRA-1726: human-readable Chrome profile name this browser declares. Optional: builds without it stay valid. */
+  profileName: identifier.optional(),
   capabilities,
 });
 
