@@ -100,7 +100,7 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
   if (harnessOptions?.multiHouse && !harnessOptions.verifier) {
     throw new Error('negotiated multi-house mode requires an HTTP verifier on /mcp (fails closed)');
   }
-  const context = createContext({ port: WS_PORT });
+  const context = createContext({ port: WS_PORT, connectionLabels: CONNECTION_LABELS });
   const harness: HarnessServer | undefined = harnessOptions ? createHarnessServer(harnessOptions) : undefined;
   const verifier = harnessOptions?.verifier;
   /** MCP session -> principal that created it. Session ids are routing state, never credentials. */
@@ -194,10 +194,9 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
 
     if (name === 'browser_list_connections') {
       const mine = sessionId ? sessionDefaults.get(sessionId) : undefined;
-      // The legacy rows plus how this deployment names them. `profile`: what the browser declares wins (INFRA-1726).
+      // The legacy rows plus how this deployment names them. `profile` is already resolved by the context (INFRA-1726).
       const rows = context.listConnections().map((c) => ({
         ...c,
-        profile: c.profile || nameOf(c, CONNECTION_LABELS) || c.connectionId,
         name: nameOf(c, CONNECTION_LABELS) || null,
         thisSession: c.connectionId === mine,
         configuredDefault:
