@@ -17,7 +17,7 @@ import { getSharedTokenStore } from '../token-store.js';
 import { createPairingStore } from '../pairing-store.js';
 import { patchZipConfig } from '../extension-zip.js';
 import { createHarnessServer, type HarnessServer, type HarnessServerOptions } from '../harness-server.js';
-import { extensionZipPath, readPublishedVersion, PUBLISHED_ZIP_NAME } from '../published-extension.js';
+import { extensionZipPath, readPublishedVersion, s3ExtensionSource, PUBLISHED_ZIP_NAME, type ExtensionSource, type PublishedVersion } from '../published-extension.js';
 import { findConnection, nameOf, parseLabels, resolveTarget } from '../connection-target.js';
 import { callToolViaHarness } from '../harness-routing.js';
 import { acceptsExplicitTab, createSessionTabs, type SessionTabs } from '../session-tabs.js';
@@ -31,6 +31,8 @@ export interface HttpServerOptions {
   extensionZip?: string;
   /** Folder where the extension CI publishes `latest.json` and its zip. Default: BROWSER_EXTENSION_DIR or /data/extension. */
   extensionDir?: string;
+  /** Published-build source. Production selects S3 via BROWSER_EXTENSION_S3_BUCKET; tests inject a fake. */
+  extensionSource?: ExtensionSource;
   wsPath?: string;
   /** connectionId -> friendly name. Default: AGENT_BROWSER_CONNECTION_LABELS (JSON). */
   connectionLabels?: Record<string, string>;
@@ -65,6 +67,9 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
   const WS_PORT = options.wsPort ?? Number(process.env.BROWSER_WS_PORT || 8765);
   const HTTP_HOST = options.host ?? (process.env.MCP_HTTP_HOST || '127.0.0.1');
   const EXTENSION_DIR = options.extensionDir ?? (process.env.BROWSER_EXTENSION_DIR || '/data/extension');
+  // INFRA-1727: with a bucket configured the published build comes from S3, never from the PVC or the image.
+  const extensionSource: ExtensionSource | null =
+    options.extensionSource ?? (process.env.BROWSER_EXTENSION_S3_BUCKET ? s3ExtensionSource(process.env) : null);
   // The published zip appears while the server runs, so the path is resolved per request.
   const extensionZip = () =>
     options.extensionZip ?? extensionZipPath(process.env, EXTENSION_DIR);
@@ -344,15 +349,15 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
 
   /**
    * The patched archive is derived from the template plus BROWSER_PUBLIC_WS_URL, so
-   * one cache slot is enough; the key changes when the mounted template is replaced.
+   * one cache slot is enough; the key changes when the template is replaced (fs mtime/size,
+   * or the S3 build, whose key is immutable).
    */
   let patchedZipCache: { key: string; buffer: Buffer } | null = null;
 
-  function patchedExtensionZip(zipPath: string, info: Stats, wsUrl: string): Buffer {
-    const key = JSON.stringify([zipPath, info.mtimeMs, info.size, wsUrl]);
+  function patchedBuffer(key: string, load: () => Buffer, wsUrl: string): Buffer {
     if (patchedZipCache && patchedZipCache.key === key) return patchedZipCache.buffer;
 
-    const patched = patchZipConfig(readFileSync(zipPath), wsUrl);
+    const patched = patchZipConfig(load(), wsUrl);
     patchedZipCache = { key, buffer: patched.buffer };
     console.error(
       `Agent Jake Browser: ${patched.replaced ? 'updated' : 'added'} ${patched.entryName} -> ${wsUrl} (${patched.buffer.length} bytes)`,
@@ -360,11 +365,46 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
     return patched.buffer;
   }
 
+  function patchedExtensionZip(zipPath: string, info: Stats, wsUrl: string): Buffer {
+    return patchedBuffer(JSON.stringify([zipPath, info.mtimeMs, info.size, wsUrl]), () => readFileSync(zipPath), wsUrl);
+  }
+
+  /** The build zip from the S3 source, patched or raw. A source failure is a 503: never the image's zip. */
+  async function serveZipFromS3(source: ExtensionSource, res: Response, wsUrl: string): Promise<void> {
+    try {
+      const latest = await source.latest();
+      if (!latest) {
+        res.status(404).json({ error: 'no extension artifact published on this server' });
+        return;
+      }
+      const original = await source.zip(latest.build);
+      let body = original;
+      if (wsUrl) {
+        try {
+          body = patchedBuffer(JSON.stringify(['s3', latest.build, wsUrl]), () => original, wsUrl);
+        } catch (err) {
+          // A broken template must not take the download down: serve the original.
+          console.error('Agent Jake Browser: config.json injection failed, serving template as-is', err);
+        }
+      }
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Length', String(body.length));
+      res.end(body);
+    } catch {
+      res.status(503).json({ error: 'extension source (S3) unavailable' });
+    }
+  }
+
   // The newest published build, for the installed extensions' update check (startup + every 30 min).
-  app.get('/download/latest.json', (_req, res) => {
-    const latest = readPublishedVersion(EXTENSION_DIR);
+  app.get('/download/latest.json', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Access-Control-Allow-Origin', '*');
+    let latest: PublishedVersion | null;
+    try {
+      latest = extensionSource ? await extensionSource.latest() : readPublishedVersion(EXTENSION_DIR);
+    } catch {
+      return res.status(503).json({ error: 'extension source (S3) unavailable' });
+    }
     if (!latest) return res.status(404).json({ error: 'no extension build published on this server' });
     return res.json({ ...latest, download: '/download/artifact.zip' });
   });
@@ -373,11 +413,15 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
   // injection (that belongs only to the initial /download) and never the image's fallback zip.
   // The installed extensions' update check and the headless engine both fetch this path.
   app.get('/download/artifact.zip', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (extensionSource) {
+      await serveZipFromS3(extensionSource, res, '');
+      return;
+    }
     const file = path.join(EXTENSION_DIR, PUBLISHED_ZIP_NAME);
     try {
       const info = await stat(file);
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Length', String(info.size));
       createReadStream(file).on('error', () => res.destroy()).pipe(res);
@@ -387,6 +431,12 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
   });
 
   app.get('/download', async (_req, res) => {
+    if (extensionSource) {
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.setHeader('Content-Disposition', `attachment; filename="${PUBLISHED_ZIP_NAME}"`);
+      await serveZipFromS3(extensionSource, res, (process.env.BROWSER_PUBLIC_WS_URL || '').trim());
+      return;
+    }
     const EXTENSION_ZIP = extensionZip();
     try {
       const info = await stat(EXTENSION_ZIP);
@@ -628,7 +678,7 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
       sweepTimer ??= setInterval(() => { void tabReaper.sweep(); }, 60_000);
       console.error(`Agent Jake Browser MCP HTTP endpoint on ${HTTP_HOST}:${PORT}/mcp`);
       console.error(`Agent Jake Browser extension WebSocket on ${process.env.BROWSER_WS_HOST || '127.0.0.1'}:${WS_PORT}`);
-      console.error(`Extension download: ${extensionZip()} (served at /download, update artifact at /download/artifact.zip, version at /download/latest.json)`);
+      console.error(`Extension download: ${extensionSource ? `s3://${process.env.BROWSER_EXTENSION_S3_BUCKET}/extension/` : extensionZip()} (served at /download, update artifact at /download/artifact.zip, version at /download/latest.json)`);
       return listener;
     },
     async close() {
