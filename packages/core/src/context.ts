@@ -7,6 +7,7 @@
 import { randomUUID } from 'crypto';
 import { createWSServer, type WSServer } from './ws-server.js';
 import type { TokenStore } from './token-store.js';
+import { parseLabels } from './connection-target.js';
 import { logger } from './utils/logger.js';
 import type { BrowserConnectionInfo, Context, ToolName, ExtensionResponse } from './types.js';
 
@@ -14,6 +15,8 @@ export interface ContextOptions {
   port: number;
   host?: string;
   tokenStore?: TokenStore;
+  /** connectionId -> friendly name (AGENT_BROWSER_CONNECTION_LABELS). Names browsers that declared none (INFRA-1726). */
+  connectionLabels?: Record<string, string>;
 }
 
 export interface ContextManager extends Context {
@@ -30,6 +33,10 @@ export interface ContextManager extends Context {
  */
 export function createContext(options: ContextOptions): ContextManager {
   const { port } = options;
+  // What the browser declared wins; the deployment label names the ones that declared nothing (INFRA-1726).
+  const connectionLabels = options.connectionLabels ?? parseLabels(process.env.AGENT_BROWSER_CONNECTION_LABELS);
+  const withProfile = (infos: BrowserConnectionInfo[]): BrowserConnectionInfo[] =>
+    infos.map((c) => ({ ...c, profile: c.profile || connectionLabels[c.connectionId] || c.connectionId }));
 
   let connectionPromise: Promise<void> | null = null;
   let connectionResolve: (() => void) | null = null;
@@ -101,7 +108,7 @@ export function createContext(options: ContextOptions): ContextManager {
     },
 
     listConnections(): BrowserConnectionInfo[] {
-      return wsServer.listConnectionInfos();
+      return withProfile(wsServer.listConnectionInfos());
     },
 
     send(type: ToolName, payload: Record<string, unknown> = {}, connectionId?: string) {
@@ -112,7 +119,7 @@ export function createContext(options: ContextOptions): ContextManager {
       return {
         send: (type, payload = {}) => sendFor(connectionId, type, payload),
         isConnected: (id?: string) => isConnectedFor(id ?? connectionId),
-        listConnections: () => wsServer.listConnectionInfos(),
+        listConnections: () => withProfile(wsServer.listConnectionInfos()),
         waitForConnection: (timeout?: number) => waitForAnyConnection(timeout),
       };
     },
