@@ -14,7 +14,7 @@
 
 ## 2. Dependencias, en ambos sentidos
 
-- **Depende de** — `ws`, `@modelcontextprotocol/sdk` 1.30.x, `zod`, `express`.
+- **Depende de** — `ws`, `@modelcontextprotocol/sdk` 1.30.x, `zod`, `express`, `@aws-sdk/client-s3` (fuente S3 de `/download`, INFRA-1727).
 - **Dependen de él** — la extensión (wire WS), el AgentGateway (#149, `mcp.browser.tools`), el updater diario
   (`ci/update-watch.yaml` de dgx-infra, entradas `agent-browser-server`/`-extension`, DGX-147/309; hoy apunta a
   los forks `jibanez-staticduo/*`, no a este repo) y la imagen del repo k8s.
@@ -43,6 +43,14 @@ endpoint legacy**), `browser_fill_secret` (lee `AGENT_BROWSER_OP_BIN read <op://
 `browser_type` + `secret`; el envoltorio `op` del despliegue elige el backend de 1Password y no vive aquí), `browser_passkey`
 (capability `passkey` en el negociado) y `GET /download/latest.json` (`published-extension.ts`, `BROWSER_EXTENSION_DIR`). Los
 esquemas de argumentos de las dos tools nuevas están en `packages/protocol/src/tool-args.ts`. Nada de esto nombra una casa.
+
+**De dónde sale lo servido por `/download` (INFRA-1727):** con `BROWSER_EXTENSION_S3_BUCKET` definido (producción), las tres
+rutas de descarga (`/download`, `/download/artifact.zip`, `/download/latest.json`) leen el bucket OVH del job de publicación
+de `agent-jake-browser-mcp-extension` (`extension/latest.json` + `extension/builds/<build>/…zip`, claves inmutables; `latest.json`
+se cachea ~60 s y el zip por build). Si el S3 falla —incluido el 403 de una clave ausente, que OVH no distingue de una denegada—
+la respuesta es **503**: nunca el zip embebido de la imagen. Sin la variable (dev/tests) la lectura por `BROWSER_EXTENSION_DIR`
+queda intacta. La inyección de `config.json` (`patchedExtensionZip`) se hace sobre el buffer descargado. Credenciales: `AWS_*`
+del ExternalSecret del subusuario de solo lectura sobre `extension/*` (repo k8s).
 
 Endpoint legacy (sin versión, parser intacto) y endpoint **negociado** `/ws/harness` aparte; nunca se cae de uno
 al otro por timeout. `maxPayload` de 32 MiB (33 554 432 B) solo en el negociado. El binding de navegador es por
