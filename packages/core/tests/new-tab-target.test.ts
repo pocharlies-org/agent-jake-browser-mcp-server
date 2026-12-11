@@ -144,6 +144,17 @@ describe('browser_new_tab on the legacy endpoint (the deployed one)', () => {
     expect(textOf(result)).toContain('window 7');
   });
 
+  it('C5: a connection named only by the deployment label still states the profile in the answer', async () => {
+    // UNLABELED declares no handshake label; AGENT_BROWSER_CONNECTION_LABELS names it "work".
+    // The answer must say the profile the call ran on, not only when the browser declared one.
+    await connectExtension(legacy, UNLABELED);
+    const call = await mcpSession(legacyBase);
+    const result = await call('browser_new_tab', { url: 'https://example.com/f', windowId: 8 });
+    expect(result.isError).toBeUndefined();
+    expect(textOf(result)).toContain('profile "work"');
+    expect(textOf(result)).toContain('window 8');
+  });
+
   it('C6: a caller without the new fields gets the old behaviour: one tab, no error', async () => {
     const { messages } = await connectExtension(legacy, CLOUDBLUE, 'CloudBlue');
     const call = await mcpSession(legacyBase);
