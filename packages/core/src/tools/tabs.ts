@@ -8,7 +8,8 @@ import { MAX_KEEP_MINUTES } from '../tab-reaper.js';
 import { CLAIM_TAB_ARGS } from '@agent-jake-browser/protocol';
 
 const newTabResultSchema = z.object({
-  tab: z.object({ id: z.number().int().nonnegative() }),
+  tab: z.object({ id: z.number().int().nonnegative(), windowId: z.number().int().optional() }),
+  windowId: z.number().int().optional(),
 });
 
 /** Handled by the server (src/tab-reaper.ts); never sent to the extension. */
@@ -38,11 +39,20 @@ export const newTabTool: Tool = createTool({
       .default(false)
       .describe('Bring the new tab to the front after opening it (default: false, stays in background)'),
     keepOpenMinutes: KEEP_OPEN_MINUTES,
+    windowId: z.number().int().positive().optional().describe(
+      'Id of an already-open browser window to put the tab in (see browser_list_tabs). ' +
+      'Omit to open in the window your session already uses.',
+    ),
+    profile: z.string().optional().describe(
+      'Chrome profile to open in (see browser_list_connections). Fails with "not available" ' +
+      'when that profile is not connected; it never opens in another one.',
+    ),
   }),
   async handle(context, params) {
     const response = await context.send('browser_new_tab', {
       url: params.url,
       switchTo: params.switchTo,
+      ...(params.windowId !== undefined ? { windowId: params.windowId } : {}),
     });
 
     if (!response.success) {
@@ -53,7 +63,17 @@ export const newTabTool: Tool = createTool({
     if (!result.success) {
       return errorResult('New tab response is missing a valid tab.id');
     }
-    return textResult(`Opened new tab (id: ${result.data.tab.id}) with ${params.url}`);
+    // Where it landed, so the caller never has to ask (INFRA-1726 C5): the connection just used is
+    // the last-active row; the window is what the browser reported (fallback: the one requested).
+    const profile = context.listConnections?.().find((c) => c.active)?.profile;
+    const windowId = result.data.windowId ?? result.data.tab.windowId ?? params.windowId;
+    const where = [
+      profile ? `profile "${profile}"` : '',
+      typeof windowId === 'number' ? `window ${windowId}` : '',
+    ].filter(Boolean).join(', ');
+    return textResult(
+      `Opened new tab (id: ${result.data.tab.id}) with ${params.url}${where ? ` in ${where}` : ''}`,
+    );
   },
 });
 

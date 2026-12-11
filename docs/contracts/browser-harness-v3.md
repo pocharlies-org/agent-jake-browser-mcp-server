@@ -35,6 +35,20 @@ while it is typed. It is not in the MCP arguments or result, not in any error (t
 answers), not in server logs, and the extension keeps tool payloads out of its activity history. `AGENT_BROWSER_OP_BIN`
 selects the executable; the deployment's wrapper chooses the 1Password backend.
 
+## Optional additions (INFRA-1726, additive)
+
+Two optional fields join the v3 surface. Nothing is renamed or removed: a browser or a caller that does not send
+them keeps the exact v3 behaviour before this change.
+
+| field | where | meaning |
+| --- | --- | --- |
+| `profileName` | `hello` (extension → server) | Human-readable Chrome profile this browser runs in (e.g. `CloudBlue`). Absent = the browser declares none; the server then names it with `AGENT_BROWSER_CONNECTION_LABELS` (keyed by `installationId`) or the installation id. |
+| `windowId` | `browser_new_tab` args (server → extension) | Id of an already-open window to put the tab in. Absent = the window of the session's tabs, as before. |
+| `profile` | `browser_new_tab` args (caller → server) | Chrome profile to open in. The server resolves it against the connected browsers (declared `profileName`, deployment label, connection id) and answers `not available` when nothing matches — it never opens in another profile in silence. Stripped before the frame reaches the browser. |
+
+`browser_list_connections` rows carry the resolved `profile` for each connection (server-side answer, both endpoints).
+The catalog digest is unchanged: these are argument and hello fields, not new tools.
+
 ## Selection of the browser
 
 The negotiated endpoint binds per MCP session through the `SessionBroker`, exactly as in v2 (1 → auto-bind, N →

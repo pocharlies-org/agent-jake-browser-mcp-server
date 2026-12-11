@@ -23,6 +23,8 @@ export interface HarnessConnection {
   browserId: string;
   house: string;
   label: string;
+  /** Chrome profile name the browser declared in its hello (INFRA-1726); '' when it declared none. */
+  profile: string;
   /** Client hint. NEVER used for identity, replacement or continuity. */
   installationId: string;
   capabilities: string[];
@@ -41,6 +43,10 @@ export interface BrowserInfo {
   browserId: string;
   house: string;
   label: string;
+  /** Chrome profile name the browser declared in its hello (INFRA-1726); '' when it declared none. */
+  profile: string;
+  /** Client hint (never identity): lets the deployment name the connection (INFRA-1726). */
+  installationId: string;
   connectedAt: number;
   lastActiveAt: number;
   selected: boolean;
@@ -143,6 +149,8 @@ export class SessionBroker {
       browserId: c.browserId,
       house: c.house,
       label: c.label,
+      profile: c.profile,
+      installationId: c.installationId,
       connectedAt: c.connectedAt,
       lastActiveAt: c.lastActiveAt,
       selected: c.connectionId === bound,

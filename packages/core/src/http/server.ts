@@ -176,20 +176,23 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
         sessionId,
         principal: owners.get(sessionId),
         signal: extra?.signal,
-      });
+      }, CONNECTION_LABELS);
     }
 
     const sessionId = extra?.sessionId;
     const args = { ...(rawArgs ?? {}) };
     const requested =
-      typeof args.connection === 'string' && args.connection.trim() ? args.connection.trim() : undefined;
+      (typeof args.connection === 'string' && args.connection.trim() ? args.connection.trim() : undefined) ??
+      (typeof args.profile === 'string' && args.profile.trim() ? args.profile.trim() : undefined);
     delete args.connection;
+    delete args.profile;
 
     if (name === 'browser_list_connections') {
       const mine = sessionId ? sessionDefaults.get(sessionId) : undefined;
-      // The legacy rows plus how this deployment names them.
+      // The legacy rows plus how this deployment names them. `profile`: what the browser declares wins (INFRA-1726).
       const rows = context.listConnections().map((c) => ({
         ...c,
+        profile: c.profile || nameOf(c, CONNECTION_LABELS) || c.connectionId,
         name: nameOf(c, CONNECTION_LABELS) || null,
         thisSession: c.connectionId === mine,
         configuredDefault:

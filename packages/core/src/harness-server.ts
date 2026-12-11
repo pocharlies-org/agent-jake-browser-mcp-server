@@ -142,6 +142,7 @@ export function createHarnessServer(options: HarnessServerOptions): HarnessServe
         browserId,
         house,
         label: hello.platform,
+        profile: hello.profileName ?? '',
         installationId: hello.installationId,
         capabilities: effective,
         socket: ws,

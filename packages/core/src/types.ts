@@ -103,6 +103,8 @@ export interface ToolResult {
 export interface BrowserConnectionInfo {
   connectionId: string;
   label: string;
+  /** Human-readable Chrome profile (INFRA-1726): what the browser declared, else the deployment label, else the id. */
+  profile: string;
   userAgent: string;
   connectedAt: number;
   lastActiveAt: number;
