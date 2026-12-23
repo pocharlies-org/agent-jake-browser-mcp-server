@@ -73,7 +73,7 @@ export const PAIR_HTML = `<!doctype html>
 </head>
 <body>
 <h1>Parear un navegador</h1>
-<p class="muted">Introduce el código que muestra el popup de la extensión. Al aprobarse se emite un token de un solo uso para esa instalación.</p>
+<p class="muted">Introduce el código que muestra el popup de la extensión. Al aprobarse se emite un token para esa instalación, que la extensión recoge sola.</p>
 <form id="form">
   <label for="otp">Código de pairing
     <input id="otp" autocomplete="one-time-code" placeholder="ABC123" maxlength="128">
@@ -108,9 +108,9 @@ export const PAIR_HTML = `<!doctype html>
         return;
       }
       message.className = 'muted';
-      message.textContent = 'Aprobado. Configura la extensión con estos datos:';
+      message.textContent = 'Aprobado. La extensión recoge su token sola.';
       result.hidden = false;
-      result.textContent = 'URL del servidor: ' + data.wsUrl + '\\nToken: ' + data.token;
+      result.textContent = 'URL del servidor: ' + data.wsUrl + '\\nConexión: ' + data.connectionId;
     } catch (err) {
       message.className = 'error';
       message.textContent = 'Fallo la petición: ' + err;

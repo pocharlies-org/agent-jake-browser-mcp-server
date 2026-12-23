@@ -2,14 +2,15 @@
  * In-memory pairing requests (one-time OTPs issued by the extension).
  *
  * Flow: extension POSTs /pair/start with a random OTP, the human opens the
- * approval page, approving issues a browser token from the token store and the
- * extension picks it up by polling /pair/status.
+ * approval page, approving issues a browser token from the token store, bound to
+ * the connection id of the request, and the extension picks it up — once — by
+ * polling /pair/status.
  */
 export type PairingState = 'pending' | 'approved' | 'expired';
 
 export interface PairingRecord {
   otp: string;
-  connectionId?: string;
+  connectionId: string;
   label?: string;
   state: PairingState;
   createdAt: number;
@@ -26,9 +27,12 @@ export interface PairingStatus {
 
 export interface PairingStore {
   readonly ttlMs: number;
-  start(otp: string, meta?: { connectionId?: string; label?: string }): PairingRecord;
+  start(otp: string, meta: { connectionId: string; label?: string }): PairingRecord;
   approve(otp: string): { ok: true; token: string; record: PairingRecord } | { ok: false; reason: 'unknown' | 'expired' | 'used' };
+  /** The token is handed out by the first call that sees it and never again. */
   status(otp: string): PairingStatus;
+  /** Put a token back when the response that carried it never left the server. */
+  restore(otp: string, token: string): void;
   pending(): PairingRecord[];
 }
 
@@ -61,9 +65,8 @@ export function createPairingStore(options: {
   }
 
   function effectiveState(record: PairingRecord): PairingState {
-    if (record.state === 'approved') return 'approved';
     if (record.expiresAt <= now()) return 'expired';
-    return 'pending';
+    return record.state === 'approved' ? 'approved' : 'pending';
   }
 
   return {
@@ -73,8 +76,8 @@ export function createPairingStore(options: {
       const createdAt = now();
       const record: PairingRecord = {
         otp,
-        ...(meta?.connectionId ? { connectionId: meta.connectionId } : {}),
-        ...(meta?.label ? { label: meta.label } : {}),
+        connectionId: meta.connectionId,
+        ...(meta.label ? { label: meta.label } : {}),
         state: 'pending',
         createdAt,
         expiresAt: createdAt + ttlMs,
@@ -102,12 +105,18 @@ export function createPairingStore(options: {
       const record = records.get(otp);
       if (!record) return { state: 'expired' as const };
       const state = effectiveState(record);
+      const token = state === 'approved' ? record.token : undefined;
+      delete record.token;
       return {
         state,
-        ...(record.token ? { token: record.token } : {}),
-        ...(record.connectionId ? { connectionId: record.connectionId } : {}),
+        ...(token ? { token } : {}),
+        connectionId: record.connectionId,
         ...(record.label ? { label: record.label } : {}),
       };
+    },
+    restore(otp, token) {
+      const record = records.get(otp);
+      if (record?.state === 'approved') record.token = token;
     },
     pending() {
       const out: PairingRecord[] = [];

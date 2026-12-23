@@ -9,7 +9,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { randomUUID, timingSafeEqual } from 'crypto';
 import { logger } from './utils/logger.js';
-import { getSharedTokenStore, type TokenStore } from './token-store.js';
+import { getSharedTokenStore, tokenId, type TokenStore } from './token-store.js';
 import { ConnectionRegistry, type ManagedConnection } from './connection-registry.js';
 import type { BrowserConnectionInfo, ExtensionMessage, ExtensionResponse } from './types.js';
 
@@ -103,15 +103,49 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
-export function isAuthorizedToken(
-  token: string | null,
+export type HandshakeAuth =
+  | { ok: true; tokenId?: string; unbound?: boolean }
+  | { ok: false; reason: 'missing or invalid token' | 'token bound to another connection' | 'token not bound to a connection' };
+
+/**
+ * A pairing token only works for the connection id it was issued to. Tokens issued
+ * before that binding carry none: accepted (and flagged) until
+ * BROWSER_REJECT_UNBOUND_TOKENS=true. The static BROWSER_WS_TOKEN is not bound.
+ */
+export function checkHandshake(
+  params: HandshakeParams,
   tokenStore: TokenStore,
   env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  if (!token) return false;
+): HandshakeAuth {
+  if (!isAuthEnabled(env)) return { ok: true };
+  const { token } = params;
+  if (!token) return { ok: false, reason: 'missing or invalid token' };
   const staticToken = env.BROWSER_WS_TOKEN || '';
-  if (staticToken && safeEqual(token, staticToken)) return true;
-  return tokenStore.isValid(token);
+  if (staticToken && safeEqual(token, staticToken)) return { ok: true };
+  const record = tokenStore.find(token);
+  if (!record) return { ok: false, reason: 'missing or invalid token' };
+  if (record.connectionId) {
+    return record.connectionId === params.connectionId?.trim()
+      ? { ok: true, tokenId: tokenId(token) }
+      : { ok: false, reason: 'token bound to another connection' };
+  }
+  return env.BROWSER_REJECT_UNBOUND_TOKENS === 'true'
+    ? { ok: false, reason: 'token not bound to a connection' }
+    : { ok: true, tokenId: tokenId(token), unbound: true };
+}
+
+/** Connection ids come from the client: quoted and cut so they cannot forge log lines. */
+export function logId(connectionId: string | null | undefined): string {
+  return JSON.stringify((connectionId ?? '').trim().slice(0, 128));
+}
+
+/** Drop the socket as soon as its token is revoked. */
+export function closeOnRevoke(ws: WebSocket, tokenStore: TokenStore, id: string | undefined): void {
+  if (!id) return;
+  const off = tokenStore.onRevoke((revoked) => {
+    if (revoked === id) ws.terminate();
+  });
+  ws.on('close', off);
 }
 
 /**
@@ -134,11 +168,6 @@ export function createWSServer(options: WSServerOptions): WSServer {
   const host = options.host || process.env.BROWSER_WS_HOST || '127.0.0.1';
   const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
-  function authorize(token: string | null): boolean {
-    if (!isAuthEnabled()) return true;
-    return isAuthorizedToken(token, tokenStore);
-  }
-
   const server = new WebSocketServer({
     port,
     host,
@@ -149,8 +178,9 @@ export function createWSServer(options: WSServerOptions): WSServer {
         info.req.url || '/',
         info.req.headers.host || 'localhost',
       );
-      if (authorize(params.token)) return done(true);
-      logger.warn('Handshake rejected: missing or invalid token');
+      const auth = checkHandshake(params, tokenStore);
+      if (auth.ok) return done(true);
+      logger.warn(`Handshake rejected: ${auth.reason} (connectionId=${logId(params.connectionId)})`);
       return done(false, 401, 'unauthorized');
     },
   });
@@ -166,11 +196,16 @@ export function createWSServer(options: WSServerOptions): WSServer {
 
     // Defense in depth: verifyClient already gated the upgrade, but a proxy that
     // replays or a future refactor must not turn the socket into a live session.
-    if (!authorize(params.token)) {
-      logger.warn('Connection rejected: missing or invalid token');
+    const auth = checkHandshake(params, tokenStore);
+    if (!auth.ok) {
+      logger.warn(`Connection rejected: ${auth.reason} (connectionId=${logId(params.connectionId)})`);
       ws.close(4401, 'unauthorized');
       return;
     }
+    if (auth.unbound) {
+      logger.warn(`Token not bound to a connection, accepted for now (connectionId=${logId(params.connectionId)})`);
+    }
+    closeOnRevoke(ws, tokenStore, auth.tokenId);
 
     const connectionId = params.connectionId?.trim() || registry.nextAnonymousId();
     const { added, replaced } = registry.add({

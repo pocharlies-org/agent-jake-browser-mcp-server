@@ -14,6 +14,8 @@ function clock(start = 1_700_000_000_000) {
   };
 }
 
+const meta = { connectionId: 'chrome-a' };
+
 describe('pairing store', () => {
   it('goes start -> approve -> status approved with one token', () => {
     const time = clock();
@@ -42,7 +44,24 @@ describe('pairing store', () => {
       connectionId: 'chrome-a',
       label: 'casa',
     });
+    // Delivered once: the next read has no token, unless the answer never left.
+    expect(store.status('ABC123')).toEqual({ state: 'approved', connectionId: 'chrome-a', label: 'casa' });
+    store.restore('ABC123', 'token-1');
+    expect(store.status('ABC123').token).toBe('token-1');
+    expect(store.status('ABC123').token).toBeUndefined();
     expect(store.pending()).toEqual([]);
+  });
+
+  it('never hands out a token once the code expired', () => {
+    const time = clock();
+    const store = createPairingStore({ now: time.now, issueToken: () => 'token-1' });
+
+    store.start('ABC123', meta);
+    store.approve('ABC123');
+    time.advance(DEFAULT_PAIRING_TTL_MS + 1);
+
+    expect(store.status('ABC123')).toMatchObject({ state: 'expired' });
+    expect(store.status('ABC123').token).toBeUndefined();
   });
 
   it('mints only one token per code', () => {
@@ -50,7 +69,7 @@ describe('pairing store', () => {
     let minted = 0;
     const store = createPairingStore({ now: time.now, issueToken: () => `token-${(minted += 1)}` });
 
-    store.start('ABC123');
+    store.start('ABC123', meta);
     expect(store.approve('ABC123').ok).toBe(true);
     expect(store.approve('ABC123')).toEqual({ ok: false, reason: 'used' });
     expect(minted).toBe(1);
@@ -60,7 +79,7 @@ describe('pairing store', () => {
     const time = clock();
     const store = createPairingStore({ now: time.now, issueToken: () => 'token-1' });
 
-    store.start('ABC123');
+    store.start('ABC123', meta);
     time.advance(DEFAULT_PAIRING_TTL_MS + 1);
 
     expect(store.status('ABC123').state).toBe('expired');
@@ -77,9 +96,9 @@ describe('pairing store', () => {
     const time = clock();
     const store = createPairingStore({ now: time.now, issueToken: () => 'token-1' });
 
-    store.start('ABC123', { label: 'first' });
+    store.start('ABC123', { ...meta, label: 'first' });
     time.advance(60_000);
-    store.start('ABC123', { label: 'second' });
+    store.start('ABC123', { ...meta, label: 'second' });
 
     expect(store.status('ABC123').label).toBe('second');
     expect(store.pending()).toHaveLength(1);

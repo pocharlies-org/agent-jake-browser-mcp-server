@@ -25,7 +25,7 @@ import {
 } from '@agent-jake-browser/protocol';
 import { logger } from './utils/logger.js';
 import { getSharedTokenStore, type TokenStore } from './token-store.js';
-import { isAuthEnabled, isAuthorizedToken, parseHandshakeParams } from './ws-server.js';
+import { checkHandshake, closeOnRevoke, isAuthEnabled, logId, parseHandshakeParams } from './ws-server.js';
 import { SessionBroker, type SessionBrokerOptions } from './session-broker.js';
 
 export interface HarnessServerOptions {
@@ -67,8 +67,6 @@ export function createHarnessServer(options: HarnessServerOptions): HarnessServe
   const idleTimeoutMs = options.idleTimeoutMs ?? HEARTBEAT_INTERVAL_MS * 3;
   const sockets = new Set<WebSocket>();
 
-  const authorize = (token: string | null): boolean => !isAuthEnabled() || isAuthorizedToken(token, tokenStore);
-
   const server = new WebSocketServer({
     port: options.port,
     host,
@@ -78,8 +76,9 @@ export function createHarnessServer(options: HarnessServerOptions): HarnessServe
     perMessageDeflate: { threshold: 1024 },
     verifyClient: (info, done) => {
       const params = parseHandshakeParams(info.req.url || '/', info.req.headers.host || 'localhost');
-      if (authorize(params.token)) return done(true);
-      logger.warn('[harness] handshake rejected: missing or invalid token');
+      const auth = checkHandshake(params, tokenStore);
+      if (auth.ok) return done(true);
+      logger.warn(`[harness] handshake rejected: ${auth.reason} (connectionId=${logId(params.connectionId)})`);
       return done(false, 401, 'unauthorized');
     },
   });
@@ -95,7 +94,14 @@ export function createHarnessServer(options: HarnessServerOptions): HarnessServe
   }, Math.max(1000, Math.floor(idleTimeoutMs / 3)));
   idleTimer.unref?.();
 
-  server.on('connection', (ws) => {
+  server.on('connection', (ws, req) => {
+    const params = parseHandshakeParams(req.url || '/', req.headers.host || 'localhost');
+    const auth = checkHandshake(params, tokenStore);
+    if (!auth.ok) return ws.close(4401, 'unauthorized');
+    if (auth.unbound) {
+      logger.warn(`[harness] token not bound to a connection, accepted for now (connectionId=${logId(params.connectionId)})`);
+    }
+    closeOnRevoke(ws, tokenStore, auth.tokenId);
     sockets.add(ws);
     let state: State = 'AWAITING_HELLO';
     let connectionId: string | null = null;

@@ -25,9 +25,9 @@ describe('token store', () => {
     const token = store.issueToken({ label: 'chrome-casa' });
 
     expect(token).toMatch(/^[0-9a-f]{64}$/);
-    expect(store.isValid(token)).toBe(true);
-    expect(store.isValid('nope')).toBe(false);
-    expect(store.isValid('')).toBe(false);
+    expect(store.find(token)).toBeDefined();
+    expect(store.find('nope')).toBeUndefined();
+    expect(store.find('')).toBeUndefined();
     expect(store.list()[0].label).toBe('chrome-casa');
     expect(store.issueToken()).not.toBe(token);
   });
@@ -39,7 +39,7 @@ describe('token store', () => {
 
     const reloaded = createTokenStore(file);
     reloaded.load();
-    expect(reloaded.isValid(token)).toBe(true);
+    expect(reloaded.find(token)).toBeDefined();
     expect(reloaded.list()[0].token).toBe(token);
   });
 
@@ -47,7 +47,7 @@ describe('token store', () => {
     const store = createTokenStore(file);
     expect(store.addToken('legacy-shared-secret')).toBe(true);
     expect(store.addToken('legacy-shared-secret')).toBe(false);
-    expect(store.isValid('legacy-shared-secret')).toBe(true);
+    expect(store.find('legacy-shared-secret')).toBeDefined();
   });
 
   it('reads hand-written and array-style files', () => {
@@ -56,7 +56,7 @@ describe('token store', () => {
 
     const store = createTokenStore(handwritten);
     expect(store.load().map((r) => r.token)).toContain('array-style');
-    expect(store.isValid('array-style')).toBe(true);
+    expect(store.find('array-style')).toBeDefined();
   });
 
   it('starts empty when the file is missing or corrupt', () => {
@@ -73,7 +73,7 @@ describe('token store', () => {
     const token = store.issueToken();
     const listed = store.list();
     listed[0].token = 'mutated';
-    expect(store.isValid(token)).toBe(true);
+    expect(store.find(token)).toBeDefined();
   });
 
   it('persists into a directory it did not create when the path already exists', () => {
@@ -81,6 +81,6 @@ describe('token store', () => {
     const store = createTokenStore(join(tempDir, 'existing', 'deep', 'tokens.json'));
     const token = store.issueToken();
     expect(existsSync(join(tempDir, 'existing', 'deep', 'tokens.json'))).toBe(true);
-    expect(createTokenStore(join(tempDir, 'existing', 'deep', 'tokens.json')).isValid(token)).toBe(true);
+    expect(createTokenStore(join(tempDir, 'existing', 'deep', 'tokens.json')).find(token)).toBeDefined();
   });
 });

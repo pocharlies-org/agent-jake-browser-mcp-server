@@ -5,7 +5,7 @@
  * extension stores it, and the WebSocket handshake accepts it. The JSON file
  * makes the tokens survive a container restart.
  */
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
 import { dirname } from 'path';
 import { logger } from './utils/logger.js';
@@ -17,6 +17,11 @@ export interface TokenRecord {
   connectionId?: string;
 }
 
+/** Public handle of a token: enough to name it, useless to connect with. */
+export function tokenId(token: string): string {
+  return createHash('sha256').update(token).digest('hex').slice(0, 12);
+}
+
 export interface TokenStore {
   readonly filePath: string;
   /** Re-read the backing file (also performed lazily on construction). */
@@ -25,8 +30,12 @@ export interface TokenStore {
   issueToken(meta?: { label?: string; connectionId?: string }): string;
   /** Register an existing token (idempotent). Returns false when already present. */
   addToken(token: string, meta?: { label?: string; connectionId?: string }): boolean;
-  isValid(token: string): boolean;
+  find(token: string): TokenRecord | undefined;
   list(): TokenRecord[];
+  /** Forget a token by id and tell the subscribers. Null when no token has that id; throws if it cannot be saved. */
+  revoke(id: string): TokenRecord | null;
+  /** Subscribe to revocations; returns the unsubscribe function. */
+  onRevoke(listener: (id: string) => void): () => void;
 }
 
 export const DEFAULT_TOKEN_STORE_PATH = '/app/data/tokens.json';
@@ -38,6 +47,7 @@ export function createTokenStore(
   filePath: string = process.env.BROWSER_TOKEN_STORE || DEFAULT_TOKEN_STORE_PATH,
 ): TokenStore {
   let records: TokenRecord[] = [];
+  const revokeListeners = new Set<(id: string) => void>();
 
   function load(): TokenRecord[] {
     records = [];
@@ -68,10 +78,14 @@ export function createTokenStore(
     return records;
   }
 
+  function write(next: TokenRecord[]): void {
+    mkdirSync(dirname(filePath), { recursive: true });
+    writeFileSync(filePath, `${JSON.stringify({ tokens: next }, null, 2)}\n`, 'utf-8');
+  }
+
   function persist(): void {
     try {
-      mkdirSync(dirname(filePath), { recursive: true });
-      writeFileSync(filePath, `${JSON.stringify({ tokens: records }, null, 2)}\n`, 'utf-8');
+      write(records);
     } catch (err) {
       logger.error(`[tokens] Failed to persist ${filePath}`, err);
     }
@@ -106,12 +120,25 @@ export function createTokenStore(
       persist();
       return true;
     },
-    isValid(token) {
-      if (!token) return false;
-      return records.some((r) => r.token === token);
+    find(token) {
+      return records.find((r) => r.token === token);
     },
     list() {
       return records.map((r) => ({ ...r }));
+    },
+    revoke(id) {
+      const record = records.find((r) => tokenId(r.token) === id);
+      if (!record) return null;
+      const next = records.filter((r) => r !== record);
+      // Save first: a revocation that would come back after a restart must be reported as failed.
+      write(next);
+      records = next;
+      for (const listener of revokeListeners) listener(id);
+      return { ...record };
+    },
+    onRevoke(listener) {
+      revokeListeners.add(listener);
+      return () => void revokeListeners.delete(listener);
     },
   };
 }
