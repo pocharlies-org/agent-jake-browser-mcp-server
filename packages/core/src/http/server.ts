@@ -277,8 +277,8 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
   }
 
   /**
-   * The extension polls pairing from a chrome-extension origin. The approval page
-   * is same-origin and must not expose its token response to arbitrary websites.
+   * The extension polls pairing from a chrome-extension origin. /pair/status carries
+   * the token, so arbitrary websites must not be able to read it.
    */
   function cors(req: Request, res: Response, next: NextFunction) {
     const origin = req.headers.origin || '';
