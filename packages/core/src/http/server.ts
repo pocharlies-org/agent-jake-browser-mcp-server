@@ -13,7 +13,9 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema, isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { createContext } from '../context.js';
 import { getAllTools } from '../tools/index.js';
-import { getSharedTokenStore } from '../token-store.js';
+import { getSharedTokenStore, tokenId } from '../token-store.js';
+import { logId } from '../ws-server.js';
+import { logger } from '../utils/logger.js';
 import { createPairingStore } from '../pairing-store.js';
 import { patchZipConfig } from '../extension-zip.js';
 import { createHarnessServer, type HarnessServer, type HarnessServerOptions } from '../harness-server.js';
@@ -128,7 +130,7 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
     issueToken: (record) =>
       tokenStore.issueToken({
         label: record.label || 'pairing',
-        ...(record.connectionId ? { connectionId: record.connectionId } : {}),
+        connectionId: record.connectionId,
       }),
   });
 
@@ -275,8 +277,8 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
   }
 
   /**
-   * The extension polls pairing from a chrome-extension origin. The approval page
-   * is same-origin and must not expose its token response to arbitrary websites.
+   * The extension polls pairing from a chrome-extension origin. /pair/status carries
+   * the token, so arbitrary websites must not be able to read it.
    */
   function cors(req: Request, res: Response, next: NextFunction) {
     const origin = req.headers.origin || '';
@@ -481,6 +483,16 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
     res.type('html').send(INDEX_HTML);
   });
 
+  /**
+   * Approving and administering tokens is only for whoever is inside the pod
+   * (kubectl exec / port-forward). The socket peer decides: proxy headers are
+   * whatever the caller writes.
+   */
+  function loopbackOnly(req: Request, res: Response, next: NextFunction) {
+    if (/^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress ?? '')) return next();
+    res.status(403).json({ error: 'Only available from the server itself (loopback).' });
+  }
+
   app.get('/pair', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.type('html').send(PAIR_HTML);
@@ -493,9 +505,13 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
       return;
     }
     const connectionId =
-      typeof req.body?.connectionId === 'string' && req.body.connectionId.trim()
-        ? req.body.connectionId.trim().slice(0, 128)
+      typeof req.body?.connectionId === 'string' && req.body.connectionId.trim().length <= 128
+        ? req.body.connectionId.trim()
         : undefined;
+    if (!connectionId) {
+      res.status(400).json({ error: 'connectionId is required' });
+      return;
+    }
     const label =
       typeof req.body?.label === 'string' && req.body.label.trim()
         ? req.body.label.trim().slice(0, 128)
@@ -510,7 +526,7 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
     });
   });
 
-  app.post('/pair/approve', (req, res) => {
+  app.post('/pair/approve', loopbackOnly, (req, res) => {
     const otp = typeof req.body?.otp === 'string' ? req.body.otp.trim() : '';
     const result = pairing.approve(otp);
     if (!result.ok) {
@@ -522,14 +538,48 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
       });
       return;
     }
-    res.json({ token: result.token, wsUrl: publicWsUrl(req) });
+    // The token is not in this answer: only the browser that asked for it picks it up, from /pair/status.
+    logger.info(`[pairing] approved (connectionId=${logId(result.record.connectionId)})`);
+    res.json({ connectionId: result.record.connectionId, wsUrl: publicWsUrl(req) });
   });
 
   app.get('/pair/status', (req, res) => {
     const otp = typeof req.query.otp === 'string' ? req.query.otp.trim() : '';
     const status = pairing.status(otp);
     res.setHeader('Cache-Control', 'no-store');
+    const { token } = status;
+    if (token) {
+      // Delivered once; if the connection drops before the answer leaves, the next poll gets it.
+      res.on('close', () => {
+        if (!res.writableFinished) pairing.restore(otp, token);
+      });
+    }
     res.json(status);
+  });
+
+  app.get('/admin/tokens', loopbackOnly, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      tokens: tokenStore.list().map(({ token, ...meta }) => ({ id: tokenId(token), ...meta })),
+    });
+  });
+
+  app.post('/admin/tokens/revoke', loopbackOnly, (req, res) => {
+    const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+    let revoked;
+    try {
+      revoked = tokenStore.revoke(id);
+    } catch (err) {
+      logger.error('[tokens] revocation not saved', err);
+      res.status(500).json({ error: 'the revocation could not be saved; the token is still valid' });
+      return;
+    }
+    if (!revoked) {
+      res.status(404).json({ error: 'no token with that id' });
+      return;
+    }
+    logger.info(`[tokens] revoked ${id} (connectionId=${logId(revoked.connectionId)})`);
+    res.json({ revoked: id });
   });
 
   function publicOrigin(req: Request): string {

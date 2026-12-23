@@ -113,6 +113,7 @@ also works while nothing is connected.
 | `BROWSER_WS_PORT` | `8765` | Extension WebSocket port. |
 | `BROWSER_WS_TOKEN` | empty | Shared token required in the handshake (`?token=`). Empty disables static auth. |
 | `BROWSER_ALLOW_PAIRING` | `false` | `true` also accepts tokens issued by the pairing web. Auth is on when this or the static token is set. |
+| `BROWSER_REJECT_UNBOUND_TOKENS` | `false` | Tokens stored without a `connectionId` are accepted with a warning; `true` rejects them. |
 | `BROWSER_TOKEN_STORE` | `/app/data/tokens.json` | JSON file where issued tokens live, so they survive a restart. Mount a volume for the path. |
 | `BROWSER_EXTENSION_ZIP` | `/app/extension/agent-jake-browser-extension.zip` | Archive served at `/download`. |
 | `BROWSER_EXTENSION_DIR` | `/data/extension` | Folder where the extension CI publishes `latest.json` and `agent-jake-browser-extension.zip`. `/download` serves that zip when it exists (an explicit `BROWSER_EXTENSION_ZIP` wins); `/download/latest.json` serves the manifest. |
@@ -152,14 +153,23 @@ can also carry private data, so use these tools only with trusted MCP clients.
 | `GET /download/latest.json` | The published extension build `{version, build, sha, publishedAt, download}`; `404` when none was published. Read by installed extensions to tell their user a newer build exists. |
 | `GET /download/artifact.zip` | The published zip from `BROWSER_EXTENSION_DIR`, byte for byte (no `config.json` injection, no image fallback): what the installed extensions' self-update and the headless engine download and verify against the signed listing. JSON `404` when none was published. |
 | `GET /connections` | JSON: auth status, derived wsUrl and the current connections. |
-| `POST /pair/start` | Extension registers a one-time code (`{otp, connectionId?, label?}`), valid 10 minutes. |
+| `POST /pair/start` | Extension registers a one-time code (`{otp, connectionId, label?}`), valid 10 minutes. |
 | `GET /pair` | Approval page, prefilled from `?otp=`. |
-| `POST /pair/approve` | `{otp}` → `{token, wsUrl}`; `410` when expired, unknown or already used. |
-| `GET /pair/status?otp=` | `pending` \| `approved` \| `expired`, with the token once approved. |
+| `POST /pair/approve` | Loopback only (`403` otherwise). `{otp}` → `{connectionId, wsUrl}`; `410` when expired, unknown or already used. |
+| `GET /pair/status?otp=` | `pending` \| `approved` \| `expired`; the first read after approval carries the token, later ones do not. |
+| `GET /admin/tokens`, `POST /admin/tokens/revoke` | Loopback only. List tokens (id and metadata, never the value) and revoke one by `{id}`. |
 
 Pairing means each install gets its own token instead of sharing one secret: the
 extension shows a code, a human approves it in the browser, and the issued token is
-stored on disk and accepted by the WebSocket handshake afterwards.
+stored on disk and accepted by the WebSocket handshake afterwards, only with the
+`connectionId` it was issued to.
+
+Tokens are administered from inside the server's host or container:
+
+```bash
+node dist/http-server.js tokens list
+node dist/http-server.js tokens revoke <id>
+```
 
 ### Download with the server address baked in
 

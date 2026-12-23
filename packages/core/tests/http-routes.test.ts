@@ -285,16 +285,21 @@ describe('pairing web', () => {
 
     const approve = await request(primary, 'POST', '/pair/approve', { body: { otp: 'HTTPOTP42' } });
     expect(approve.status).toBe(200);
-    expect(approve.json.token).toMatch(/^[0-9a-f]{64}$/);
+    expect(approve.json.token).toBeUndefined();
+    expect(approve.json.connectionId).toBe('chrome-http');
     expect(approve.json.wsUrl).toBe(`${primary.wsBase}/`);
-    pairedToken = approve.json.token;
+
+    const delivered = await request(primary, 'GET', '/pair/status?otp=HTTPOTP42');
+    expect(delivered.json.token).toMatch(/^[0-9a-f]{64}$/);
+    pairedToken = delivered.json.token;
 
     // The token must be on disk so it survives a container restart.
     await expect.poll(() => existsSync(tokenStoreFile)).toBe(true);
     expect(readFileSync(tokenStoreFile, 'utf-8')).toContain(pairedToken);
 
     const statusAfter = await request(primary, 'GET', '/pair/status?otp=HTTPOTP42');
-    expect(statusAfter.json).toMatchObject({ state: 'approved', token: pairedToken });
+    expect(statusAfter.json.state).toBe('approved');
+    expect(statusAfter.json.token).toBeUndefined();
 
     const second = await request(primary, 'POST', '/pair/approve', { body: { otp: 'HTTPOTP42' } });
     expect(second.status).toBe(410);
@@ -391,7 +396,10 @@ describe('tools/call through an MCP session', () => {
 
   it('honours an explicit tabId on a routed command instead of the session\'s own tab (INFRA-1614)', async () => {
     // A browser that answers new_tab with a real tab id, so the session adopts a tab of its own.
-    const query = new URLSearchParams({ token: pairedToken, connectionId: 'chrome-explicit' });
+    await request(primary, 'POST', '/pair/start', { body: { otp: 'EXPLICIT1', connectionId: 'chrome-explicit' } });
+    await request(primary, 'POST', '/pair/approve', { body: { otp: 'EXPLICIT1' } });
+    const { token } = (await request(primary, 'GET', '/pair/status?otp=EXPLICIT1')).json;
+    const query = new URLSearchParams({ token, connectionId: 'chrome-explicit' });
     const socket = new WebSocket(`${primary.wsBase}/?${query.toString()}`);
     const messages: Array<Record<string, unknown>> = [];
     socket.on('message', (data) => {
