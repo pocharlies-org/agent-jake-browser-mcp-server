@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { WebSocket } from 'ws';
 import AdmZip from 'adm-zip';
+import { offer } from './harness-helpers.js';
 import { configEntryName, extensionConfigJson, patchZipConfig } from '../src/extension-zip.ts';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -174,9 +175,9 @@ function connectExtension(
   connectionId: string,
   label?: string,
 ): Promise<FakeExtension> {
-  const query = new URLSearchParams({ token, connectionId });
+  const query = new URLSearchParams({ connectionId });
   if (label) query.set('label', label);
-  const socket = new WebSocket(`${server.wsBase}/?${query.toString()}`);
+  const socket = new WebSocket(`${server.wsBase}/?${query.toString()}`, offer(token));
   const messages: Array<Record<string, unknown>> = [];
   socket.on('message', (data) => {
     const message = JSON.parse(data.toString()) as Record<string, unknown>;
@@ -399,8 +400,8 @@ describe('tools/call through an MCP session', () => {
     await request(primary, 'POST', '/pair/start', { body: { otp: 'EXPLICIT1', connectionId: 'chrome-explicit' } });
     await request(primary, 'POST', '/pair/approve', { body: { otp: 'EXPLICIT1' } });
     const { token } = (await request(primary, 'GET', '/pair/status?otp=EXPLICIT1')).json;
-    const query = new URLSearchParams({ token, connectionId: 'chrome-explicit' });
-    const socket = new WebSocket(`${primary.wsBase}/?${query.toString()}`);
+    const query = new URLSearchParams({ connectionId: 'chrome-explicit' });
+    const socket = new WebSocket(`${primary.wsBase}/?${query.toString()}`, offer(token));
     const messages: Array<Record<string, unknown>> = [];
     socket.on('message', (data) => {
       const message = JSON.parse(data.toString()) as Record<string, unknown>;

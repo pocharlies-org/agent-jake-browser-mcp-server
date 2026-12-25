@@ -58,6 +58,8 @@ const RETRY_ON_TIMEOUT = new Set<string>([
 
 export interface HandshakeParams {
   token: string | null;
+  /** The request still puts a token in the URL: an extension older than the subprotocol. */
+  tokenInUrl: boolean;
   connectionId: string | null;
   label: string | null;
 }
@@ -106,13 +108,22 @@ export function parseHandshakeParams(
   try {
     const url = new URL(reqUrl || '/', `http://${hostHeader || 'localhost'}`);
     return {
-      token: subprotocolToken(protocolHeader) ?? url.searchParams.get('token'),
+      token: subprotocolToken(protocolHeader),
+      tokenInUrl: url.searchParams.has('token'),
       connectionId: url.searchParams.get('connectionId'),
       label: url.searchParams.get('label'),
     };
   } catch {
-    return { token: null, connectionId: null, label: null };
+    return { token: null, tokenInUrl: false, connectionId: null, label: null };
   }
+}
+
+/** An old extension can only be told why after the upgrade: browsers hide a refused handshake. */
+export const UPDATE_REQUIRED = 'update the extension: this server no longer accepts the token in the URL';
+export const UPDATE_REQUIRED_CLOSE_CODE = 4426;
+
+export function needsUpdate(params: HandshakeParams, env: NodeJS.ProcessEnv = process.env): boolean {
+  return isAuthEnabled(env) && params.tokenInUrl;
 }
 
 /** Constant-time compare so the shared token does not leak through timing. */
@@ -200,6 +211,7 @@ export function createWSServer(options: WSServerOptions): WSServer {
         info.req.headers.host || 'localhost',
         info.req.headers['sec-websocket-protocol'],
       );
+      if (needsUpdate(params)) return done(true); // closed with the reason on connection
       const auth = checkHandshake(params, tokenStore);
       if (auth.ok) return done(true);
       logger.warn(`Handshake rejected: ${auth.reason} (connectionId=${logId(params.connectionId)})`);
@@ -215,6 +227,13 @@ export function createWSServer(options: WSServerOptions): WSServer {
 
   server.on('connection', (ws, req) => {
     const params = parseHandshakeParams(req.url || '/', req.headers.host || 'localhost', req.headers['sec-websocket-protocol']);
+
+    if (needsUpdate(params)) {
+      logger.warn(`Connection rejected: token in the URL (connectionId=${logId(params.connectionId)})`);
+      ws.on('error', () => {}); // unauthenticated peer: a bad frame must not take the process down
+      ws.close(UPDATE_REQUIRED_CLOSE_CODE, UPDATE_REQUIRED);
+      return;
+    }
 
     // Defense in depth: verifyClient already gated the upgrade, but a proxy that
     // replays or a future refactor must not turn the socket into a live session.

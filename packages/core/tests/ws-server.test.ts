@@ -12,6 +12,7 @@ import { WebSocket } from 'ws';
 import { createWSServer, type WSServer } from '../src/ws-server.js';
 import { createTokenStore } from '../src/token-store.js';
 import type { ExtensionMessage } from '../src/types.js';
+import { offer } from './harness-helpers.js';
 
 interface FakeExtension {
   socket: WebSocket;
@@ -51,11 +52,11 @@ function connect(
   autoReply = true,
 ): Promise<FakeExtension> {
   const query = new URLSearchParams();
-  if (params.token) query.set('token', params.token);
   if (params.connectionId) query.set('connectionId', params.connectionId);
   if (params.label) query.set('label', params.label);
 
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/${query.toString() ? `?${query}` : ''}`);
+  const url = `ws://127.0.0.1:${port}/${query.toString() ? `?${query}` : ''}`;
+  const socket = new WebSocket(url, params.token ? offer(params.token) : []);
   clients.push(socket);
 
   const messages: ExtensionMessage[] = [];

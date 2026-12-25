@@ -25,7 +25,9 @@ import {
 } from '@agent-jake-browser/protocol';
 import { logger } from './utils/logger.js';
 import { getSharedTokenStore, type TokenStore } from './token-store.js';
-import { checkHandshake, closeOnRevoke, isAuthEnabled, logId, parseHandshakeParams, selectSubprotocol } from './ws-server.js';
+import {
+  UPDATE_REQUIRED, checkHandshake, closeOnRevoke, isAuthEnabled, logId, needsUpdate, parseHandshakeParams, selectSubprotocol,
+} from './ws-server.js';
 import { SessionBroker, type SessionBrokerOptions } from './session-broker.js';
 
 export interface HarnessServerOptions {
@@ -77,6 +79,7 @@ export function createHarnessServer(options: HarnessServerOptions): HarnessServe
     perMessageDeflate: { threshold: 1024 },
     verifyClient: (info, done) => {
       const params = parseHandshakeParams(info.req.url || '/', info.req.headers.host || 'localhost', info.req.headers['sec-websocket-protocol']);
+      if (needsUpdate(params)) return done(true); // rejected with the reason on connection
       const auth = checkHandshake(params, tokenStore);
       if (auth.ok) return done(true);
       logger.warn(`[harness] handshake rejected: ${auth.reason} (connectionId=${logId(params.connectionId)})`);
@@ -97,6 +100,12 @@ export function createHarnessServer(options: HarnessServerOptions): HarnessServe
 
   server.on('connection', (ws, req) => {
     const params = parseHandshakeParams(req.url || '/', req.headers.host || 'localhost', req.headers['sec-websocket-protocol']);
+    if (needsUpdate(params)) {
+      logger.warn(`[harness] connection rejected: token in the URL (connectionId=${logId(params.connectionId)})`);
+      ws.on('error', () => {}); // unauthenticated peer: a bad frame must not take the process down
+      ws.send(serializeFrame({ type: 'hello_reject', error: { code: 'protocol_version_mismatch', message: UPDATE_REQUIRED } }));
+      return ws.close(CLOSE_CODES.VERSION_MISMATCH, 'protocol_version_mismatch');
+    }
     const auth = checkHandshake(params, tokenStore);
     if (!auth.ok) return ws.close(4401, 'unauthorized');
     if (auth.unbound) {

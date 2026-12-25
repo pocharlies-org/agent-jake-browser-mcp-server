@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { createHttpServer, type HttpServer } from '../src/http/server.ts';
 import { logger } from '../src/utils/logger.ts';
+import { offer } from './harness-helpers.js';
 
 const wsPort = 23000 + Math.floor(Math.random() * 1000);
 const UNBOUND = 'a'.repeat(64);
@@ -65,8 +66,8 @@ async function pair(otp: string, connectionId: string): Promise<string> {
 }
 
 function connect(token: string, connectionId?: string): Promise<WebSocket> {
-  const query = new URLSearchParams({ token, ...(connectionId ? { connectionId } : {}) });
-  const socket = new WebSocket(`ws://127.0.0.1:${wsPort}/?${query}`);
+  const query = new URLSearchParams(connectionId ? { connectionId } : {});
+  const socket = new WebSocket(`ws://127.0.0.1:${wsPort}/?${query}`, offer(token));
   sockets.push(socket);
   return new Promise((resolve, reject) => {
     socket.on('open', () => resolve(socket));
