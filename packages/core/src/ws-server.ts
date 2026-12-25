@@ -120,7 +120,7 @@ export function parseHandshakeParams(
 
 /** An old extension can only be told why after the upgrade: browsers hide a refused handshake. */
 export const UPDATE_REQUIRED = 'update the extension: this server no longer accepts the token in the URL';
-export const UPDATE_REQUIRED_CLOSE_CODE = 4426;
+const UPDATE_REQUIRED_CLOSE_CODE = 4426;
 
 export function needsUpdate(params: HandshakeParams, env: NodeJS.ProcessEnv = process.env): boolean {
   return isAuthEnabled(env) && params.tokenInUrl;
@@ -203,8 +203,8 @@ export function createWSServer(options: WSServerOptions): WSServer {
     port,
     host,
     handleProtocols: selectSubprotocol,
-    // Reject at the HANDSHAKE (401), not after accepting: a connection without
-    // a valid token never opens, so the client cannot mistake it for a live one.
+    // Reject at the HANDSHAKE (401), not after accepting, so the client cannot mistake a
+    // refused connection for a live one; only a token in the URL opens, to be closed with why.
     verifyClient: (info, done) => {
       const params = parseHandshakeParams(
         info.req.url || '/',
