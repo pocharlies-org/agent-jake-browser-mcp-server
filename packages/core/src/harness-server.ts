@@ -25,7 +25,7 @@ import {
 } from '@agent-jake-browser/protocol';
 import { logger } from './utils/logger.js';
 import { getSharedTokenStore, type TokenStore } from './token-store.js';
-import { checkHandshake, closeOnRevoke, isAuthEnabled, logId, parseHandshakeParams } from './ws-server.js';
+import { checkHandshake, closeOnRevoke, isAuthEnabled, logId, parseHandshakeParams, selectSubprotocol } from './ws-server.js';
 import { SessionBroker, type SessionBrokerOptions } from './session-broker.js';
 
 export interface HarnessServerOptions {
@@ -71,11 +71,12 @@ export function createHarnessServer(options: HarnessServerOptions): HarnessServe
     port: options.port,
     host,
     path: HARNESS_WS_PATH,
+    handleProtocols: selectSubprotocol,
     // Only this endpoint carries the 32 MiB bound; ws enforces it on the reassembled AND inflated message.
     maxPayload: options.maxPayload ?? MAX_MESSAGE_BYTES,
     perMessageDeflate: { threshold: 1024 },
     verifyClient: (info, done) => {
-      const params = parseHandshakeParams(info.req.url || '/', info.req.headers.host || 'localhost');
+      const params = parseHandshakeParams(info.req.url || '/', info.req.headers.host || 'localhost', info.req.headers['sec-websocket-protocol']);
       const auth = checkHandshake(params, tokenStore);
       if (auth.ok) return done(true);
       logger.warn(`[harness] handshake rejected: ${auth.reason} (connectionId=${logId(params.connectionId)})`);
@@ -95,7 +96,7 @@ export function createHarnessServer(options: HarnessServerOptions): HarnessServe
   idleTimer.unref?.();
 
   server.on('connection', (ws, req) => {
-    const params = parseHandshakeParams(req.url || '/', req.headers.host || 'localhost');
+    const params = parseHandshakeParams(req.url || '/', req.headers.host || 'localhost', req.headers['sec-websocket-protocol']);
     const auth = checkHandshake(params, tokenStore);
     if (!auth.ok) return ws.close(4401, 'unauthorized');
     if (auth.unbound) {
