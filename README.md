@@ -111,7 +111,7 @@ also works while nothing is connected.
 | --- | --- | --- |
 | `BROWSER_WS_HOST` | `127.0.0.1` | Bind address of the extension WebSocket. Set `0.0.0.0` when a reverse proxy reaches it from outside the container. |
 | `BROWSER_WS_PORT` | `8765` | Extension WebSocket port. |
-| `BROWSER_WS_TOKEN` | empty | Shared token required in the handshake: subprotocols `ajb` + `ajb.token.<base64url(token)>` (`?token=` still accepted). Empty disables static auth. |
+| `BROWSER_WS_TOKEN` | empty | Shared token required in the handshake: subprotocols `ajb` + `ajb.token.<base64url(token)>`. A `?token=` in the URL is refused: update the extension. Empty disables static auth. |
 | `BROWSER_ALLOW_PAIRING` | `false` | `true` also accepts tokens issued by the pairing web. Auth is on when this or the static token is set. |
 | `BROWSER_REJECT_UNBOUND_TOKENS` | `false` | Tokens stored without a `connectionId` are accepted with a warning; `true` rejects them. |
 | `BROWSER_TOKEN_STORE` | `/app/data/tokens.json` | JSON file where issued tokens live, so they survive a restart. Mount a volume for the path. |

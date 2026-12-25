@@ -55,4 +55,17 @@ describe.each(Object.entries(servers))('%s endpoint', (_name, start) => {
     expect(output).not.toContain(TOKEN);
     expect(output).not.toContain(OFFER.slice('ajb.token.'.length));
   });
+
+  it('refuses a token in the URL, even the right one, and says to update', async () => {
+    const { wss, path, close } = start();
+    await new Promise((resolve) => wss.once('listening', resolve));
+    const base = `ws://127.0.0.1:${(wss.address() as AddressInfo).port}${path}`;
+    const socket = new WebSocket(`${base}?token=${encodeURIComponent(TOKEN)}&connectionId=c1`);
+    const frames: string[] = [];
+    socket.on('message', (data) => frames.push(data.toString()));
+    const reason = await new Promise<string>((resolve) => socket.on('close', (_code, why) => resolve(why.toString())));
+    expect(frames.join() + reason).toContain('update the extension');
+    await close();
+    expect(logged.join('\n')).not.toContain(TOKEN);
+  });
 });

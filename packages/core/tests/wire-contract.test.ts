@@ -10,6 +10,7 @@ import { createTokenStore } from '../src/token-store.js';
 import { newTabTool } from '../src/tools/tabs.js';
 import type { Context } from '../src/types.js';
 import type { ExtensionMessage, ExtensionResponse } from '../src/types.js';
+import { offer } from './harness-helpers.js';
 
 let server: WSServer;
 let socket: WebSocket | undefined;
@@ -31,7 +32,8 @@ beforeEach(async () => {
   const address = server.server.address();
   if (!address || typeof address === 'string') throw new Error('Expected an IP socket');
   socket = new WebSocket(
-    `ws://127.0.0.1:${address.port}/?token=wire-contract-local-token&connectionId=wire-fixture`,
+    `ws://127.0.0.1:${address.port}/?connectionId=wire-fixture`,
+    offer('wire-contract-local-token'),
   );
   socket.on('message', (data) => requests.push(JSON.parse(data.toString())));
   await once(socket, 'open');

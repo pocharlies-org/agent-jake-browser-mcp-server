@@ -3,6 +3,9 @@ import { CATALOG_VERSION } from '@agent-jake-browser/protocol';
 
 export const TOKEN = 'harness-test-token';
 
+/** What the extension offers instead of putting the token in the URL. */
+export const offer = (token: string) => ['ajb', `ajb.token.${Buffer.from(token).toString('base64url')}`];
+
 export const helloFrame = (over: Record<string, unknown> = {}) => ({
   type: 'hello',
   supportedProtocolVersions: [1],
@@ -27,8 +30,8 @@ export interface TestClient {
 
 export function connect(port: number, opts: { token?: string | null; path?: string; deflate?: boolean } = {}): Promise<TestClient> {
   const token = opts.token === undefined ? TOKEN : opts.token;
-  const url = `ws://127.0.0.1:${port}${opts.path ?? '/ws/harness'}${token ? `?token=${token}` : ''}`;
-  const ws = new WebSocket(url, { perMessageDeflate: opts.deflate ?? false });
+  const url = `ws://127.0.0.1:${port}${opts.path ?? '/ws/harness'}`;
+  const ws = new WebSocket(url, token ? offer(token) : [], { perMessageDeflate: opts.deflate ?? false });
   const frames: any[] = [];
   const waiters: Array<(f: any) => void> = [];
   ws.on('message', (data) => {

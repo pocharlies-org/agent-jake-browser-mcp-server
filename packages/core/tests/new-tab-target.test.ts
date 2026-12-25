@@ -13,7 +13,7 @@ import { afterEach, afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
 import { createHttpServer, type HttpServer } from '../src/http/server.js';
-import { TOKEN, ready, type TestClient } from './harness-helpers.js';
+import { TOKEN, offer, ready, type TestClient } from './harness-helpers.js';
 
 const CLOUDBLUE = 'a1b2c3d4-0001-4000-8000-0000000000c1';
 const PERSONAL = 'a1b2c3d4-0002-4000-8000-0000000000c2';
@@ -28,8 +28,8 @@ const wsPortOf = (http: HttpServer) => (http.context.wsServer.server.address() a
 
 /** Legacy fake extension: records commands, answers new_tab with the tab in the window it was given. */
 async function connectExtension(http: HttpServer, connectionId: string, label?: string) {
-  const query = new URLSearchParams({ token: TOKEN, connectionId, ...(label ? { label } : {}) });
-  const socket = new WebSocket(`ws://127.0.0.1:${wsPortOf(http)}/?${query}`);
+  const query = new URLSearchParams({ connectionId, ...(label ? { label } : {}) });
+  const socket = new WebSocket(`ws://127.0.0.1:${wsPortOf(http)}/?${query}`, offer(TOKEN));
   sockets.push(socket);
   const messages: Array<Record<string, any>> = [];
   socket.on('message', (data) => {

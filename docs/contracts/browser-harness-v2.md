@@ -23,7 +23,7 @@ Legacy is unversioned and is **not** a member of the supported list `[1]`.
 Separate listener, path `/ws/harness` (proposed local port `18766`; a proposal, never a discovery rule). The
 legacy listener is untouched. No path or port is appended to a configured URL by guesswork; there is **no
 fallback** to the legacy wire on a missing, late or invalid hello. Authentication is the same token as legacy,
-checked at the upgrade (401). `maxPayload` is **33,554,432 bytes (32 MiB)** on this endpoint only.
+checked at the upgrade (401); how it travels, and the refusal of a `token` query parameter, are in the note in `browser-harness-v1.md` (INFRA-1931). `maxPayload` is **33,554,432 bytes (32 MiB)** on this endpoint only.
 
 ## State machine
 

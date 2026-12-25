@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
 import { createHttpServer, type HttpServer } from '../src/http/server.js';
-import { TOKEN, ready, type TestClient } from './harness-helpers.js';
+import { TOKEN, offer, ready, type TestClient } from './harness-helpers.js';
 
 const WORK = 'a1b2c3d4-0001-4000-8000-000000000001';
 const HOME = 'a1b2c3d4-0002-4000-8000-000000000002';
@@ -27,7 +27,7 @@ async function start(options: Parameters<typeof createHttpServer>[0]) {
 
 function connectExtension(http: HttpServer, connectionId: string, label?: string): Promise<FakeExtension> {
   const query = new URLSearchParams({ connectionId, ...(label ? { label } : {}) });
-  const socket = new WebSocket(`ws://127.0.0.1:${wsPortOf(http)}/?${query}`);
+  const socket = new WebSocket(`ws://127.0.0.1:${wsPortOf(http)}/?${query}`, offer(TOKEN));
   sockets.push(socket);
   const messages: Array<Record<string, any>> = [];
   socket.on('message', (data) => {

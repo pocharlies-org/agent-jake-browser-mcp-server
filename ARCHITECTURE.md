@@ -31,7 +31,7 @@ Node 22/24, TypeScript, npm workspaces, vitest, tsup, zod 4.
 |---|---|---|
 | Esquemas de mensajes, errores, negociación de versión, límites, catálogo de tools | `@agent-jake-browser/protocol` | `packages/protocol` (**único sitio**; la extensión lo recibe vendorizado) |
 | Registro de conexiones y binding por sesión | `ConnectionRegistry`, `SessionBroker` | `packages/core/src/` |
-| Tokens / pairing | `token-store.ts`, `pairing-store.ts`; reglas del token en `checkHandshake` (`ws-server.ts`): llega por `Sec-WebSocket-Protocol` (`ajb` + `ajb.token.<base64url>`, solo se responde `ajb`; `?token=` aún vale), atado a su `connectionId`, alta y administración solo por loopback | `packages/core/src/` |
+| Tokens / pairing | `token-store.ts`, `pairing-store.ts`; reglas del token en `checkHandshake` (`ws-server.ts`): llega por `Sec-WebSocket-Protocol` (`ajb` + `ajb.token.<base64url>`, solo se responde `ajb`; `?token=` se rechaza diciendo que hay que actualizar la extensión), atado a su `connectionId`, alta y administración solo por loopback | `packages/core/src/` |
 
 Prohibida una segunda copia de esquemas (JSON/TS a mano).
 

@@ -19,6 +19,11 @@ their behavior. URLs and token storage paths come from runtime configuration.
 
 ## WebSocket
 
+> **Authentication changed (INFRA-1931).** The token travels as the subprotocols `ajb` + `ajb.token.<base64url>`,
+> and only `ajb` is answered. A `token` query parameter is refused: the socket opens and closes with 4426 and a
+> message asking to update the extension. This applies to `/ws/harness` too (there as a `hello_reject`). The frames
+> do not change.
+
 The upgrade URL carries optional `token`, `connectionId` and `label` query
 parameters. Authentication is enabled by `BROWSER_WS_TOKEN` or
 `BROWSER_ALLOW_PAIRING=true`; failed authentication rejects the upgrade with 401.
