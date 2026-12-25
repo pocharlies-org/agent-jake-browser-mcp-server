@@ -82,11 +82,31 @@ export function isAuthEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return (env.BROWSER_WS_TOKEN || '') !== '' || env.BROWSER_ALLOW_PAIRING === 'true';
 }
 
-export function parseHandshakeParams(reqUrl: string, hostHeader?: string): HandshakeParams {
+/**
+ * Browsers cannot set headers on a WebSocket, so the token travels as a subprotocol
+ * offer: `ajb` plus `ajb.token.[base64url of the token]`. Only `ajb` is ever answered.
+ */
+export const WS_SUBPROTOCOL = 'ajb';
+const TOKEN_SUBPROTOCOL = 'ajb.token.';
+
+export function selectSubprotocol(offered: Set<string>): string | false {
+  return offered.has(WS_SUBPROTOCOL) ? WS_SUBPROTOCOL : false;
+}
+
+function subprotocolToken(header: string | undefined): string | null {
+  const offer = header?.split(',').map((p) => p.trim()).find((p) => p.startsWith(TOKEN_SUBPROTOCOL));
+  return offer ? Buffer.from(offer.slice(TOKEN_SUBPROTOCOL.length), 'base64url').toString() : null;
+}
+
+export function parseHandshakeParams(
+  reqUrl: string,
+  hostHeader?: string,
+  protocolHeader?: string,
+): HandshakeParams {
   try {
     const url = new URL(reqUrl || '/', `http://${hostHeader || 'localhost'}`);
     return {
-      token: url.searchParams.get('token'),
+      token: subprotocolToken(protocolHeader) ?? url.searchParams.get('token'),
       connectionId: url.searchParams.get('connectionId'),
       label: url.searchParams.get('label'),
     };
@@ -171,12 +191,14 @@ export function createWSServer(options: WSServerOptions): WSServer {
   const server = new WebSocketServer({
     port,
     host,
+    handleProtocols: selectSubprotocol,
     // Reject at the HANDSHAKE (401), not after accepting: a connection without
     // a valid token never opens, so the client cannot mistake it for a live one.
     verifyClient: (info, done) => {
       const params = parseHandshakeParams(
         info.req.url || '/',
         info.req.headers.host || 'localhost',
+        info.req.headers['sec-websocket-protocol'],
       );
       const auth = checkHandshake(params, tokenStore);
       if (auth.ok) return done(true);
@@ -192,7 +214,7 @@ export function createWSServer(options: WSServerOptions): WSServer {
   );
 
   server.on('connection', (ws, req) => {
-    const params = parseHandshakeParams(req.url || '/', req.headers.host || 'localhost');
+    const params = parseHandshakeParams(req.url || '/', req.headers.host || 'localhost', req.headers['sec-websocket-protocol']);
 
     // Defense in depth: verifyClient already gated the upgrade, but a proxy that
     // replays or a future refactor must not turn the socket into a live session.
