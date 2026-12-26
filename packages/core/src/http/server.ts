@@ -83,7 +83,7 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
   const DEFAULT_CONNECTION = (options.defaultConnection ?? process.env.AGENT_BROWSER_DEFAULT_CONNECTION ?? '').trim() || undefined;
   const EXPLICIT_ONLY = parseExplicitOnly(process.env.AGENT_BROWSER_EXPLICIT_ONLY_CONNECTIONS);
   const sessionDefaults = new Map<string, string>();
-  // Nothing configured: the field keeps its legacy wording and the legacy rule (single browser, else most recently used).
+  // Nothing configured: the field keeps its legacy wording; the rule is single browser, else most recently used, skipping explicit-only ones.
   const CONNECTION_FIELD = {
     type: 'string',
     description:

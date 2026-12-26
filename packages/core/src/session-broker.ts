@@ -212,7 +212,7 @@ export class SessionBroker {
     return this.binding(sessionId)!;
   }
 
-  /** Existing binding (must still be live) or atomic auto-bind: 0 unavailable / 1 bind / N selection required. */
+  /** Existing binding (must still be live) or atomic auto-bind: 0 unavailable / 1 bind / N selection required (explicit-only never bind). */
   private resolve(sessionId: string, principal?: string): { binding: Binding; conn: HarnessConnection } {
     const existing = this.bindings.get(sessionId);
     if (existing) {
