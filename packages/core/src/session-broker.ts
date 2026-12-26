@@ -17,6 +17,7 @@ import {
   type ToolResult as WireToolResult,
 } from '@agent-jake-browser/protocol';
 import { logger } from './utils/logger.js';
+import { isExplicitOnly, parseExplicitOnly, parseLabels } from './connection-target.js';
 
 export interface HarnessConnection {
   connectionId: string;
@@ -94,6 +95,8 @@ export class SessionBroker {
   private readonly bindings = new Map<string, Binding>();
   private readonly pending = new Map<string, Pending>();
   private generationCounter = 0;
+  private readonly explicitOnly = parseExplicitOnly(process.env.AGENT_BROWSER_EXPLICIT_ONLY_CONNECTIONS);
+  private readonly labels = parseLabels(process.env.AGENT_BROWSER_CONNECTION_LABELS);
   private readonly authorize: NonNullable<SessionBrokerOptions['authorize']>;
   private readonly now: () => number;
   private readonly toolIndex = new Map(TOOL_CATALOG.map((t) => [t.name, t]));
@@ -141,6 +144,14 @@ export class SessionBroker {
       .sort((a, b) => a.connectedAt - b.connectedAt || a.generation - b.generation);
   }
 
+  /** A binding persists across calls, so explicit-only browsers (connection-target.ts, JAKE-9) are never bound here. */
+  private reserved(c: HarnessConnection): boolean {
+    return isExplicitOnly(
+      [c.connectionId, c.browserId, c.installationId, this.labels[c.installationId], c.label, c.profile],
+      this.explicitOnly,
+    );
+  }
+
   /** Authorized READY browsers; `selected` is per session. */
   list(sessionId?: string, principal?: string): BrowserInfo[] {
     const bound = sessionId ? this.bindings.get(sessionId)?.connectionId : undefined;
@@ -186,6 +197,9 @@ export class SessionBroker {
     if (!conn || !conn.isOpen() || !this.authorize(principal, conn)) {
       throw new ProtocolError('browser_not_found', `no available browser connection "${connectionId.slice(0, 64)}"`);
     }
+    if (this.reserved(conn)) {
+      throw new ProtocolError('browser_selection_required', 'this browser is explicit-only and this endpoint keeps its selection: not available here');
+    }
     const current = this.bindings.get(sessionId);
     if (current && current.connectionId === connectionId && current.generation === conn.generation) {
       return this.binding(sessionId)!;
@@ -208,8 +222,12 @@ export class SessionBroker {
       }
       return { binding: existing, conn };
     }
-    const candidates = this.readyFor(principal);
-    if (candidates.length === 0) throw new ProtocolError('browser_unavailable', 'no browser is connected');
+    const ready = this.readyFor(principal);
+    if (ready.length === 0) throw new ProtocolError('browser_unavailable', 'no browser is connected');
+    const candidates = ready.filter((c) => !this.reserved(c));
+    if (candidates.length === 0) {
+      throw new ProtocolError('browser_selection_required', 'the only connected browsers are explicit-only');
+    }
     if (candidates.length > 1) {
       throw new ProtocolError(
         'browser_selection_required',

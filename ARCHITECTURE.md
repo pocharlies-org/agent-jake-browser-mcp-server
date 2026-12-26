@@ -44,6 +44,12 @@ endpoint legacy**), `browser_fill_secret` (lee `AGENT_BROWSER_OP_BIN read <op://
 (capability `passkey` en el negociado) y `GET /download/latest.json` (`published-extension.ts`, `BROWSER_EXTENSION_DIR`). Los
 esquemas de argumentos de las dos tools nuevas están en `packages/protocol/src/tool-args.ts`. Nada de esto nombra una casa.
 
+**El navegador de Dani nunca es destino implícito (JAKE-9):** las conexiones de `AGENT_BROWSER_EXPLICIT_ONLY_CONNECTIONS`
+(por defecto `mac` y su id) solo las mueve la llamada que las nombra: no entran en el default de sesión, el configurado, la
+única conectada ni la última usada, y nombrarlas no queda pegajoso. En `/ws/harness` (no activo en producción) el binding
+es persistente, así que allí ni se auto-atan ni se pueden elegir. `stdio` queda fuera. Evita accidentes; no es control de
+acceso: el servidor no sabe quién llama.
+
 **De dónde sale lo servido por `/download` (INFRA-1727):** con `BROWSER_EXTENSION_S3_BUCKET` definido (producción), las tres
 rutas de descarga (`/download`, `/download/artifact.zip`, `/download/latest.json`) leen el bucket OVH del job de publicación
 de `agent-jake-browser-mcp-extension` (`extension/latest.json` + `extension/builds/<build>/…zip`, claves inmutables; `latest.json`

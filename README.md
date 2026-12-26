@@ -95,7 +95,7 @@ More than one browser can be attached at the same time. Each extension install
 connects with its own `connectionId`, and every tool accepts an optional
 `connection` argument choosing which browser runs the call. Without it the
 server targets the most recently used connection, so single-browser setups keep
-working exactly as before.
+working exactly as before. Explicit-only browsers are the exception (see below).
 
 ```json
 { "name": "browser_navigate", "arguments": { "url": "https://example.com", "connection": "chrome-office" } }
@@ -119,6 +119,7 @@ also works while nothing is connected.
 | `BROWSER_EXTENSION_DIR` | `/data/extension` | Folder where the extension CI publishes `latest.json` and `agent-jake-browser-extension.zip`. `/download` serves that zip when it exists (an explicit `BROWSER_EXTENSION_ZIP` wins); `/download/latest.json` serves the manifest. |
 | `AGENT_BROWSER_CONNECTION_LABELS` | unset | JSON `{"<connectionId>": "<name>"}`: friendly names (`"work"`, `"home"`) accepted wherever a `connection` is. Legacy endpoint only. |
 | `AGENT_BROWSER_DEFAULT_CONNECTION` | unset | Browser (id or name) an MCP session uses until it picks one. With it, a session never falls back to "most recently used". Legacy endpoint only. |
+| `AGENT_BROWSER_EXPLICIT_ONLY_CONNECTIONS` | `mac,259bc3e6-a078-4c8a-b001-05a3315220af` | Browsers (ids or names, comma-separated) driven only by a call that names them; never implicit and never sticky. Not available on the negotiated endpoint. |
 | `AGENT_BROWSER_OP_BIN` | `op` | Executable `browser_fill_secret` runs as `<bin> read <op://ref>` on the server. A deployment can point it at a wrapper that picks the 1Password backend. |
 | `AGENT_BROWSER_FILL_SECRET_ENABLED` | unset (disabled) | Set exactly `true` after verifying the paired extension supports secret redaction and field verification. Controls both tool discovery and execution of `browser_fill_secret`; other values, including `TRUE` and `1`, keep it disabled. |
 | `BROWSER_PUBLIC_WS_URL` | derived | Full `ws(s)://host/path` handed to the extension. Use it when the proxy mapping is not derivable from the request. |
