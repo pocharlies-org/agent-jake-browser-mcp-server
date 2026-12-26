@@ -20,7 +20,7 @@ import { createPairingStore } from '../pairing-store.js';
 import { patchZipConfig } from '../extension-zip.js';
 import { createHarnessServer, type HarnessServer, type HarnessServerOptions } from '../harness-server.js';
 import { extensionZipPath, readPublishedVersion, s3ExtensionSource, PUBLISHED_ZIP_NAME, type ExtensionSource, type PublishedVersion } from '../published-extension.js';
-import { findConnection, nameOf, parseLabels, resolveTarget } from '../connection-target.js';
+import { findConnection, nameOf, parseExplicitOnly, parseLabels, resolveTarget } from '../connection-target.js';
 import { callToolViaHarness } from '../harness-routing.js';
 import { acceptsExplicitTab, createSessionTabs, type SessionTabs } from '../session-tabs.js';
 import { createTabReaper, idleMinutesFromEnv } from '../tab-reaper.js';
@@ -81,13 +81,14 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
   // the SessionBroker and ignores these: its connection ids are server-issued and a browser's label is only its own claim.
   const CONNECTION_LABELS = options.connectionLabels ?? parseLabels(process.env.AGENT_BROWSER_CONNECTION_LABELS);
   const DEFAULT_CONNECTION = (options.defaultConnection ?? process.env.AGENT_BROWSER_DEFAULT_CONNECTION ?? '').trim() || undefined;
+  const EXPLICIT_ONLY = parseExplicitOnly(process.env.AGENT_BROWSER_EXPLICIT_ONLY_CONNECTIONS);
   const sessionDefaults = new Map<string, string>();
-  // Nothing configured: the field keeps its legacy wording and the legacy rule (single browser, else most recently used).
+  // Nothing configured: the field keeps its legacy wording; the rule is single browser, else most recently used, skipping explicit-only ones.
   const CONNECTION_FIELD = {
     type: 'string',
     description:
       DEFAULT_CONNECTION || Object.keys(CONNECTION_LABELS).length
-        ? 'Browser to drive: a connection id or its name (e.g. "work", "home"). Once given, it sticks for the rest of this MCP session. Without it: this session\'s choice, else the configured default. See browser_list_connections.'
+        ? 'Browser to drive: a connection id or its name (e.g. "work", "home"). Once given, it sticks for the rest of this MCP session. Without it: this session\'s choice, else the configured default. A person\'s own browser (explicit-only, e.g. "mac") is never implicit and never sticks: name it in every call. See browser_list_connections.'
         : 'Browser connection id to target; defaults to the most recently used. See browser_list_connections.',
   };
 
@@ -231,6 +232,7 @@ export function createHttpServer(options: HttpServerOptions = {}): HttpServer {
       lastUsed: DEFAULT_CONNECTION ? undefined : (context.wsServer.registry.lastUsedConnectionId ?? undefined),
       open: openConnections(),
       labels: CONNECTION_LABELS,
+      explicitOnly: EXPLICIT_ONLY,
     });
     if (!target.ok) return textContent(target.error, true);
     if (target.sticky && sessionId) sessionDefaults.set(sessionId, target.connectionId);

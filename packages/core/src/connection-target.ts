@@ -14,6 +14,10 @@
  *      deployment configured no default.
  *   6. Otherwise an error listing the choices — never a guess.
  *
+ * Explicit-only browsers (JAKE-9: a person's own Chrome) are outside rules 2-5: they are driven only by the calls that
+ * name them, and naming one never sticks. AGENT_BROWSER_EXPLICIT_ONLY_CONNECTIONS lists them (ids or names,
+ * comma-separated); empty or unset means the default below.
+ *
  * Friendly names come from AGENT_BROWSER_CONNECTION_LABELS ({"<connectionId>": "work"}) or
  * from the label the extension sent in the handshake.
  */
@@ -28,6 +32,20 @@ export interface OpenConnection {
 export type TargetResult =
   | { ok: true; connectionId: string; sticky: boolean }
   | { ok: false; error: string };
+
+// By name and by id: the name is lost if the deployment drops its labels.
+const DEFAULT_EXPLICIT_ONLY = 'mac,259bc3e6-a078-4c8a-b001-05a3315220af';
+
+export function parseExplicitOnly(raw: string | undefined): string[] {
+  const list = (value: string) => value.split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
+  const configured = list(raw ?? '');
+  return configured.length ? configured : list(DEFAULT_EXPLICIT_ONLY);
+}
+
+/** True when any of the things that identify a browser is on the explicit-only list. */
+export function isExplicitOnly(keys: Array<string | undefined>, explicitOnly: string[]): boolean {
+  return keys.some((k) => !!k && explicitOnly.includes(k.toLowerCase()));
+}
 
 export function parseLabels(raw: string | undefined): Record<string, string> {
   if (!raw) return {};
@@ -74,33 +92,39 @@ export function resolveTarget(input: {
   lastUsed?: string;
   open: OpenConnection[];
   labels: Record<string, string>;
+  explicitOnly?: string[];
 }): TargetResult {
   const { requested, sessionDefault, configuredDefault, lastUsed, open, labels } = input;
+  const explicitOnly = input.explicitOnly ?? parseExplicitOnly(undefined);
+  const reserved = (c: OpenConnection) =>
+    isExplicitOnly([c.connectionId, nameOf(c, labels), c.label, c.profile], explicitOnly);
+  // Everything below the explicit request chooses among these only.
+  const implicit = open.filter((c) => !reserved(c));
 
   if (requested) {
     const hit = findConnection(requested, open, labels);
-    if (hit) return { ok: true, connectionId: hit.connectionId, sticky: true };
+    if (hit) return { ok: true, connectionId: hit.connectionId, sticky: !reserved(hit) };
     return {
       ok: false,
       error: `No browser connection "${requested}" (open: ${describe(open, labels)}). Call browser_list_connections to see the current ones.`,
     };
   }
 
-  if (sessionDefault && open.some((c) => c.connectionId === sessionDefault)) {
+  if (sessionDefault && implicit.some((c) => c.connectionId === sessionDefault)) {
     return { ok: true, connectionId: sessionDefault, sticky: false };
   }
 
   if (configuredDefault) {
-    const hit = findConnection(configuredDefault, open, labels);
+    const hit = findConnection(configuredDefault, implicit, labels);
     if (hit) return { ok: true, connectionId: hit.connectionId, sticky: false };
   }
 
-  if (open.length === 1) return { ok: true, connectionId: open[0].connectionId, sticky: false };
+  if (implicit.length === 1) return { ok: true, connectionId: implicit[0].connectionId, sticky: false };
 
   if (!open.length) return { ok: false, error: 'No browser connected.' };
-  if (lastUsed && open.some((c) => c.connectionId === lastUsed)) return { ok: true, connectionId: lastUsed, sticky: false };
+  if (lastUsed && implicit.some((c) => c.connectionId === lastUsed)) return { ok: true, connectionId: lastUsed, sticky: false };
   return {
     ok: false,
-    error: `Several browsers are connected; pick one with "connection": ${describe(open, labels)}. The choice sticks for this session.`,
+    error: `Pick a browser with "connection": ${describe(open, labels)}. The choice sticks for this session, except for explicit-only browsers (${explicitOnly.join(', ')}), which every call must name.`,
   };
 }

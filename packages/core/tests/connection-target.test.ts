@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseLabels, resolveTarget, findConnection } from '../src/connection-target.js';
+import { parseExplicitOnly, parseLabels, resolveTarget, findConnection } from '../src/connection-target.js';
 
 const WORK = { connectionId: 'a1b2c3d4-0001', label: '' };
 const HOME = { connectionId: 'a1b2c3d4-0002', label: '' };
@@ -38,5 +38,30 @@ describe('resolveTarget', () => {
     expect(findConnection('a1b2c3d4-0001', [WORK], labels)).toBe(WORK);
     expect(findConnection('work', [{ connectionId: 'z', label: 'work' }], {})?.connectionId).toBe('z');
     expect(parseLabels('not json')).toEqual({});
+  });
+});
+
+describe('explicit-only browsers (JAKE-9)', () => {
+  const MAC = { connectionId: '259bc3e6-a078-4c8a-b001-05a3315220af', label: '', profile: 'mac' };
+  const CLOUD = { connectionId: 'c4f1', label: 'atlantic' };
+
+  it('are never an implicit target, whatever the rule', () => {
+    const open = [MAC, CLOUD];
+    for (const extra of [{ sessionDefault: MAC.connectionId }, { configuredDefault: 'mac' }, { lastUsed: MAC.connectionId }]) {
+      expect(resolveTarget({ open, labels: {}, ...extra })).toMatchObject({ ok: true, connectionId: 'c4f1' });
+    }
+    // alone, with the configured default gone
+    const alone = resolveTarget({ open: [MAC], labels: {}, configuredDefault: 'atlantic', lastUsed: MAC.connectionId });
+    expect(alone).toMatchObject({ ok: false, error: expect.stringContaining(MAC.connectionId) });
+  });
+
+  it('are driven when named, without sticking; the list is configurable and known by id without labels', () => {
+    for (const requested of ['mac', MAC.connectionId]) {
+      expect(resolveTarget({ requested, open: [MAC, CLOUD], labels: {} }))
+        .toEqual({ ok: true, connectionId: MAC.connectionId, sticky: false });
+    }
+    expect(resolveTarget({ open: [{ connectionId: MAC.connectionId }], labels: {} }).ok).toBe(false);
+    expect(parseExplicitOnly('')).toContain('mac');
+    expect(resolveTarget({ open: [CLOUD], labels: {}, explicitOnly: parseExplicitOnly('Atlantic') }).ok).toBe(false);
   });
 });

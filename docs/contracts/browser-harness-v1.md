@@ -49,7 +49,8 @@ and MCP result envelopes. HTTP retains its existing per-tool `connection` schema
 annotation and sessionless `tools/list` convenience route. The catalogs are not
 unified in this extraction. The `connection` argument is stripped before the
 tool reaches the extension. An explicit unknown connection is rejected; without
-selection, the existing most recently used/single-browser behavior applies.
+selection, the existing most recently used/single-browser behavior applies, except that explicit-only browsers
+(`AGENT_BROWSER_EXPLICIT_ONLY_CONNECTIONS`) are never chosen implicitly.
 `browser_list_connections` is server-side and needs no connected browser.
 Extension error responses, including its Copilot busy gate, retain the same
 result mapping; no lease or routing code is changed here.
