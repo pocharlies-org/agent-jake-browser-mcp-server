@@ -117,6 +117,7 @@ export function createContext(options: ContextOptions): ContextManager {
 
     forConnection(connectionId?: string): Context {
       return {
+        connectionId,
         send: (type, payload = {}) => sendFor(connectionId, type, payload),
         isConnected: (id?: string) => isConnectedFor(id ?? connectionId),
         listConnections: () => withProfile(wsServer.listConnectionInfos()),

@@ -125,6 +125,20 @@ describe('labelled browsers on the legacy endpoint', () => {
     expect(home.messages).toHaveLength(1);
   });
 
+  it('naming mac drives it for that call only: the next one is back on the default (JAKE-9)', async () => {
+    const { http, base } = await start({ connectionLabels: { [WORK]: 'mac', [HOME]: 'home' }, defaultConnection: 'home' });
+    const mac = await connectExtension(http, WORK);
+    const home = await connectExtension(http, HOME);
+    await open(http, 2);
+    const call = await mcpSession(base);
+
+    await call('browser_reload', { connection: 'mac' });
+    await call('browser_reload');
+    await call('browser_reload', { profile: 'mac' });
+    await call('browser_reload');
+    expect([mac.messages.length, home.messages.length]).toEqual([2, 2]);
+  });
+
   it('nothing configured: the legacy rule is untouched (several browsers, no choice => the most recently used)', async () => {
     const { http, base } = await start({ connectionLabels: {}, defaultConnection: '' });
     const first = await connectExtension(http, 'conn-first');

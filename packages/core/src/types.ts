@@ -133,6 +133,8 @@ export interface ToolSchema {
 export type SecretReader = (reference: string) => Promise<string>;
 
 export interface Context {
+  /** The browser this call is bound to (forConnection). */
+  connectionId?: string;
   /** Injectable server-side secret reader; values must never enter tool results or logs. */
   readSecret?: SecretReader;
   send(

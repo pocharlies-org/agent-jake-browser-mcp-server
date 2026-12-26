@@ -54,3 +54,19 @@ describe('browser_list_connections', () => {
     expect(result.content[0].text).toBe('[]');
   });
 });
+
+describe('browser_new_tab answer (JAKE-9)', () => {
+  it('names the browser the call ran on, not the one that reconnected meanwhile', async () => {
+    const context = {
+      connectionId: 'chrome-b',
+      send: async () => ({ id: 'x', success: true, result: { tab: { id: 1 } } }),
+      listConnections: () => [
+        { ...connections[0], profile: 'mac' },
+        { ...connections[0], connectionId: 'chrome-b', profile: 'atlantic', active: false },
+      ],
+    } as unknown as Context;
+    const tab = getAllTools().find((t) => t.schema.name === 'browser_new_tab')!;
+    const result = await tab.handle(context, { url: 'https://example.com/' });
+    expect((result.content[0] as { text: string }).text).toContain('profile "atlantic"');
+  });
+});

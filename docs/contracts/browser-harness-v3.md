@@ -52,7 +52,8 @@ The catalog digest is unchanged: these are argument and hello fields, not new to
 ## Selection of the browser
 
 The negotiated endpoint binds per MCP session through the `SessionBroker`, exactly as in v2 (1 → auto-bind, N →
-`browser_selection_required`). `AGENT_BROWSER_CONNECTION_LABELS` and `AGENT_BROWSER_DEFAULT_CONNECTION` do **not** apply
+`browser_selection_required`). Explicit-only browsers (`AGENT_BROWSER_EXPLICIT_ONLY_CONNECTIONS`) are neither auto-bound
+nor selectable here. `AGENT_BROWSER_CONNECTION_LABELS` and `AGENT_BROWSER_DEFAULT_CONNECTION` do **not** apply
 here: connection ids are server-issued per socket and a browser's label is only its own claim, so neither is an identity the
 server can verify. They apply to the legacy endpoint (deprecated v1 surface), where connection ids are stable.
 

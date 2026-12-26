@@ -282,3 +282,16 @@ describe('MANDATORY adversarial: shared token + copied installation UUID', () =>
     expect(policy.select('s', 'c1', 'house-a').connectionId).toBe('c1');
   });
 });
+
+describe('explicit-only browsers on the broker (JAKE-9)', () => {
+  it('are neither auto-bound nor selectable', async () => {
+    const broker = new SessionBroker();
+    broker.register({
+      connectionId: 'c1', browserId: 'b', house: 'h', label: 'mac', profile: '', installationId: 'i', capabilities: [],
+      socket: {}, send() {}, isOpen: () => true,
+    });
+    await expect(broker.call('s1', 'browser_state', {})).rejects.toMatchObject({ code: 'browser_selection_required' });
+    expect(() => broker.select('s1', 'c1')).toThrow(/explicit-only/);
+    expect(broker.binding('s1')).toBeNull();
+  });
+});
