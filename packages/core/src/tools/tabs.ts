@@ -63,9 +63,9 @@ export const newTabTool: Tool = createTool({
     if (!result.success) {
       return errorResult('New tab response is missing a valid tab.id');
     }
-    // Where it landed, so the caller never has to ask (INFRA-1726 C5): the connection just used is
-    // the last-active row; the window is what the browser reported (fallback: the one requested).
-    const profile = context.listConnections?.().find((c) => c.active)?.profile;
+    // Where it landed, so the caller never has to ask (INFRA-1726 C5): the one the call is bound to
+    // ("active" moves whenever another browser reconnects mid-call, JAKE-9); the window is what the browser reported (fallback: the one requested).
+    const profile = context.listConnections?.().find((c) => (context.connectionId ? c.connectionId === context.connectionId : c.active))?.profile;
     const windowId = result.data.windowId ?? result.data.tab.windowId ?? params.windowId;
     const where = [
       profile ? `profile "${profile}"` : '',

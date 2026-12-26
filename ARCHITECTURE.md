@@ -46,7 +46,7 @@ esquemas de argumentos de las dos tools nuevas están en `packages/protocol/src/
 
 **El navegador de Dani nunca es destino implícito (JAKE-9):** las conexiones de `AGENT_BROWSER_EXPLICIT_ONLY_CONNECTIONS`
 (por defecto `mac` y su id) solo las mueve la llamada que las nombra: no entran en el default de sesión, el configurado, la
-única conectada ni la última usada, y nombrarlas no queda pegajoso. En `/ws/harness` (no activo en producción) el binding
+única conectada ni la última usada (y con default configurado ningún navegador se elige por ser el único), y nombrarlas no queda pegajoso. En `/ws/harness` (no activo en producción) el binding
 es persistente, así que allí ni se auto-atan ni se pueden elegir. `stdio` queda fuera. Evita accidentes; no es control de
 acceso: el servidor no sabe quién llama.
 

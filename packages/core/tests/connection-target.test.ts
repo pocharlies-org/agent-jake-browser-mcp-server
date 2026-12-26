@@ -34,6 +34,10 @@ describe('resolveTarget', () => {
     expect(resolveTarget({ requested: 'ipad', open: [WORK], labels }).ok).toBe(false);
   });
 
+  it('with a default configured, never falls on whichever browser is left (JAKE-9)', () => {
+    expect(resolveTarget({ open: [HOME], labels, configuredDefault: 'work' }).ok).toBe(false);
+  });
+
   it('matches ids, names and handshake labels', () => {
     expect(findConnection('a1b2c3d4-0001', [WORK], labels)).toBe(WORK);
     expect(findConnection('work', [{ connectionId: 'z', label: 'work' }], {})?.connectionId).toBe('z');
@@ -47,7 +51,8 @@ describe('explicit-only browsers (JAKE-9)', () => {
 
   it('are never an implicit target, whatever the rule', () => {
     const open = [MAC, CLOUD];
-    for (const extra of [{ sessionDefault: MAC.connectionId }, { configuredDefault: 'mac' }, { lastUsed: MAC.connectionId }]) {
+    expect(resolveTarget({ open, labels: {}, configuredDefault: 'mac' }).ok).toBe(false);
+    for (const extra of [{ sessionDefault: MAC.connectionId }, { lastUsed: MAC.connectionId }]) {
       expect(resolveTarget({ open, labels: {}, ...extra })).toMatchObject({ ok: true, connectionId: 'c4f1' });
     }
     // alone, with the configured default gone

@@ -9,7 +9,7 @@
  *      default for the calls that follow.
  *   2. Otherwise the session's own default, if that browser is still connected.
  *   3. Otherwise the configured default (AGENT_BROWSER_DEFAULT_CONNECTION, id or name).
- *   4. Otherwise the only connected browser.
+ *   4. Otherwise, when the deployment configured no default, the only connected browser.
  *   5. Otherwise `lastUsed`, when the caller passes one: the legacy rule (browser-harness-v1.md), offered only when the
  *      deployment configured no default.
  *   6. Otherwise an error listing the choices — never a guess.
@@ -119,7 +119,8 @@ export function resolveTarget(input: {
     if (hit) return { ok: true, connectionId: hit.connectionId, sticky: false };
   }
 
-  if (implicit.length === 1) return { ok: true, connectionId: implicit[0].connectionId, sticky: false };
+  // With a default configured, a browser nobody chose is never picked just for being the one left (JAKE-9).
+  if (!configuredDefault && implicit.length === 1) return { ok: true, connectionId: implicit[0].connectionId, sticky: false };
 
   if (!open.length) return { ok: false, error: 'No browser connected.' };
   if (lastUsed && implicit.some((c) => c.connectionId === lastUsed)) return { ok: true, connectionId: lastUsed, sticky: false };
