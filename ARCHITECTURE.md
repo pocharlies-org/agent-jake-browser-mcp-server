@@ -70,7 +70,8 @@ No hace falta código nuevo: basta `browser_fill_secret` en la conexión con IP 
 de datacenter. Qué ítem de 1Password toca cada cuenta no vive aquí: skill `browser-login` y ticket.
 
 1. `browser_new_tab` en `https://accounts.google.com/AddSession` (sirve para la primera cuenta y para añadir otra;
-   las sesiones anteriores siguen abiertas) y comprueba antes en `/SignOutOptions` si la cuenta ya está dentro.
+   las sesiones anteriores siguen abiertas) y comprueba antes en `/SignOutOptions` si la cuenta ya está dentro. Si
+   sale el selector de cuentas, pulsa «Use another account» / «Usar otra cuenta»: sin eso no existe `#identifierId`.
 2. Correo con `browser_type` en `#identifierId`; contraseña con `browser_fill_secret` en `input[name="Passwd"]`. Si
    sale la pantalla de passkey: «Try another way» → «Enter your password».
 3. Segundo paso: «Google Authenticator» → `browser_fill_secret` en `#totpPin` con
