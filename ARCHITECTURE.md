@@ -64,6 +64,24 @@ sesión MCP; el core no elige por «último usado» en el endpoint negociado. En
 por sesión y `browser_claim_tab` los resuelve el core (`session-tabs.ts`, `tab-reaper.ts`); en el negociado son de
 INFRA-413 (extensión), que consume `sessionId`/`tabHandle` de la petición.
 
+### Iniciar sesión en Google (JAKE-11, validado 2026-12-27)
+
+No hace falta código nuevo: basta `browser_fill_secret` en la conexión con IP residencial (`casa`), nunca en una con IP
+de datacenter. Qué ítem de 1Password toca cada cuenta no vive aquí: skill `browser-login` y ticket.
+
+1. `browser_new_tab` en `https://accounts.google.com/AddSession` (sirve para la primera cuenta y para añadir otra;
+   las sesiones anteriores siguen abiertas) y comprueba antes en `/SignOutOptions` si la cuenta ya está dentro. Si
+   sale el selector de cuentas, pulsa «Use another account» / «Usar otra cuenta»: sin eso no existe `#identifierId`.
+2. Correo con `browser_type` en `#identifierId`; contraseña con `browser_fill_secret` en `input[name="Passwd"]`. Si
+   sale la pantalla de passkey: «Try another way» → «Enter your password».
+3. Segundo paso: «Google Authenticator» → `browser_fill_secret` en `#totpPin` con
+   `op://<vault>/<item>/<campo TOTP>?attribute=otp`.
+4. Si la cuenta no ofrece Authenticator (solo «Sí» en el teléfono, llave o recuperación), **se para**: no se dispara el
+   aviso al móvil ni la recuperación de cuenta. Falta dar de alta un TOTP en esa cuenta y guardarlo en 1Password.
+
+Ojo: `item_get` del MCP de 1Password devuelve en claro los campos TOTP y las notas; no sirve para mirar un ítem de
+login (INFRA-2205).
+
 ## 6. Tests
 
 `npm test` (incluye build), `npm run test:contract` (wire legacy + negociado + matriz de versiones + capas),
